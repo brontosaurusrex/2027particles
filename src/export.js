@@ -125,7 +125,23 @@ export async function renderFrames(view, snapshot, signal, receive, onProgress) 
   const sampling = exportSampling(snapshot);
   const supersampled = snapshot.renderScale === 150;
   const scale = supersampled ? ANIMATION_SUPERSAMPLE : 1;
+  const readbackLimit = view.isWebGL ? 1 : 2;
+  const pendingReads = [];
   let pendingWrite = Promise.resolve();
+
+  async function writeNextFrame() {
+    const { frame, read } = pendingReads.shift();
+    const image = await read;
+    await pendingWrite;
+    signal.throwIfAborted();
+    pendingWrite = Promise.resolve(receive(image, frame)).then(() => {
+      signal.throwIfAborted();
+      onProgress(frame);
+    });
+    // Encoding can fail while later frames are rendering or being read back.
+    pendingWrite.catch(() => {});
+  }
+
   try {
     for (let frame = 1; frame <= frameCount; frame++) {
       signal.throwIfAborted();
@@ -133,22 +149,18 @@ export async function renderFrames(view, snapshot, signal, receive, onProgress) 
         exporting: true, supersampled, ...sampling, frameRate, target: snapshot.target, backdrop: snapshot.winter ? 'winter' : undefined,
         black: snapshot.black,
       });
-      const image = await view.readImage();
-      // Render one frame ahead while the previous one is encoded and written.
-      await pendingWrite;
-      signal.throwIfAborted();
-      pendingWrite = Promise.resolve(receive(image, frame)).then(() => {
-        signal.throwIfAborted();
-        onProgress(frame);
-      });
-      // The write can fail while the next GPU readback is pending.
-      pendingWrite.catch(() => {});
+      // The WebGPU backend submits the copy into its own buffer before returning.
+      const read = view.readImage();
+      read.catch(() => {});
+      pendingReads.push({ frame, read });
+      if (pendingReads.length === readbackLimit) await writeNextFrame();
     }
+    while (pendingReads.length) await writeNextFrame();
     await pendingWrite;
     signal.throwIfAborted();
   } finally {
-    // Let the caller close or discard the output after the last write settles.
-    await pendingWrite.catch(() => {});
+    // Drain the GPU reads and active writer before releasing the export.
+    await Promise.allSettled([pendingWrite, ...pendingReads.map(({ read }) => read)]);
   }
 }
 
