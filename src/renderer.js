@@ -1,9 +1,9 @@
 import * as THREE from 'three/webgpu';
-import { attribute, Fn, mix, nodeObject, normalView, output, packNormalToRGB, renderOutput, sample,
+import { attribute, Fn, materialColor, mix, nodeObject, normalView, output, packNormalToRGB, renderOutput, sample,
   texture, uniform, unpackRGBToNormal, uv, vec2, vec4 } from 'three/tsl';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import SSRNode from 'three/addons/tsl/display/SSRNode.js';
-import { chipGeometries } from './chips.js';
+import { chipGeometries, chipSilhouetteAtlas } from './chips.js';
 import { CAPACITY, FPS, STEP } from './simulation.js';
 import { EFFECT_BOUNDS, EMITTER_BOUNDS, FOCAL_LENGTH_BOUNDS, LIVE_EMITTER_KEYS, MATERIAL_DEFAULTS,
   modulateSettings, modulationValue } from './modulation.js';
@@ -270,6 +270,24 @@ class ParticleRenderer {
     return mesh;
   }
 
+  createPreviewTrailBatch() {
+    const { map, columns, rows } = chipSilhouetteAtlas(this.sharpGeometries);
+    const capacity = CAPACITY * TRAIL_PARTICLE_LIMIT;
+    const geometry = new THREE.PlaneGeometry(2 / 0.92, 2 / 0.92);
+    const tiles = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 2), 2).setUsage(THREE.DynamicDrawUsage);
+    geometry.setAttribute('trailTile', tiles);
+    const atlasUV = uv().add(attribute('trailTile', 'vec2')).div(vec2(columns, rows));
+    const material = setLifetimeAppearance(new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false }));
+    material.colorNode = materialColor.mul(1.35);
+    // Face-on silhouettes cover more pixels than the same chips tumbling in 3D.
+    material.opacityNode = material.opacityNode.mul(texture(map, atlasUV).a).mul(0.78);
+    const batch = this.createBatch(geometry, material, capacity);
+    batch.renderOrder = -0.5;
+    batch.userData.atlasColumns = columns;
+    batch.userData.atlasRows = rows;
+    return batch;
+  }
+
   frameEffects(simulation, effects, frame) {
     if (!Object.keys(effects.noise ?? {}).length) return effects;
     return modulateSettings(effects, EFFECT_BOUNDS, simulation.noiseAt(frame * STEP));
@@ -287,14 +305,17 @@ class ParticleRenderer {
     return moved;
   }
 
-  updateInstances(simulation, time, camera, effects, width = WIDTH, height = HEIGHT) {
+  updateInstances(simulation, time, camera, effects, width = WIDTH, height = HEIGHT, fastTrails = false) {
     const { object, chips, sparks, trails } = this;
     for (const [key, fallback] of Object.entries(MATERIAL_DEFAULTS)) this.finish[key].value = effects[key] ?? fallback;
     const signals = simulation.simulationNoise ? simulation.noiseAt(time) : [];
     const styles = new Map();
     chips.forEach(mesh => { mesh.count = 0; });
     sparks.count = 0;
-    trails.begin(camera, width, height);
+    if (fastTrails && !trails.previewParticles && simulation.emitters.some(emitter => emitter.trailStyle === 'particles')) {
+      trails.previewParticles = this.createPreviewTrailBatch();
+    }
+    trails.begin(camera, width, height, fastTrails);
     simulation.sample(time, (particle, fraction, age) => {
       const { rotation, spin, death, birth } = particle;
       const lifetime = particle.lifetime ?? (death - birth);
@@ -349,7 +370,9 @@ class ParticleRenderer {
       }
     });
     trails.finish();
-    for (const batch of [...chips, sparks, ...trails.particles]) {
+    const batches = [...chips, sparks, ...trails.particles];
+    if (trails.previewParticles) batches.push(trails.previewParticles);
+    for (const batch of batches) {
       if (!batch.count) continue;
       batch.instanceMatrix.addUpdateRange(0, batch.count * 16);
       batch.instanceMatrix.needsUpdate = true;
@@ -359,6 +382,11 @@ class ParticleRenderer {
         attribute.addUpdateRange(0, batch.count * 3);
         attribute.needsUpdate = true;
       }
+    }
+    if (trails.previewParticles?.count) {
+      const tiles = trails.previewParticles.geometry.attributes.trailTile;
+      tiles.addUpdateRange(0, trails.previewParticles.count * 2);
+      tiles.needsUpdate = true;
     }
   }
 
@@ -380,7 +408,8 @@ class ParticleRenderer {
 
   draw(simulation, frame, camera, settings, width, height, options) {
     const { renderer, samples, accumulation, sky, output } = this;
-    const { exporting, sampleCount, backdrop, black, overlay, updateOverlay, showReference, target, frameRate = FPS } = options;
+    const { exporting, sampleCount, backdrop, black, overlay, updateOverlay, showReference, target, frameRate = FPS,
+      fastTrails = false } = options;
     camera = this.frameCamera(simulation, camera, settings, frame, target);
     settings = this.frameEffects(simulation, settings, frame);
     this.setLighting(settings.lighting);
@@ -434,7 +463,7 @@ class ParticleRenderer {
       if (exposure > STEP) simulation.seek(Math.max(1, Math.ceil(time / STEP)));
       const radius = count === 1 ? 0 : Math.sqrt(((index * (count - 1)) % count + 0.5) / count);
       const sampled = this.setLensSample(camera, focus, aperture, radius, index * GOLDEN_ANGLE);
-      this.updateInstances(simulation, time, sampled, settings, width, height);
+      this.updateInstances(simulation, time, sampled, settings, width, height, !exporting && fastTrails);
       const reflections = reflectionPass && this.finish.metalness.value > 0 && this.chips.some(mesh => mesh.count)
         ? reflectionPass : null;
       renderer.autoClear = true;

@@ -27,6 +27,8 @@ Right-click a slider to reset it to its default value.
 
 Use Fullscreen or press F for a clean animation preview. Drag to orbit or scroll to zoom. Press Space to play or pause and Escape to return to the editor.
 
+Auto preview uses lightweight silhouettes for tiny trail particles during playback. Paused frames, Full resolution, and exports use the 3D meshes.
+
 Under Preview, choose Auto to adapt resolution during playback or Full resolution to use native display pixels up to 3840 × 2160. Frame rate controls playback, the timeline frame count, and PNG export. The default ten seconds is 250 frames at 25 fps or 500 frames at 50 fps. Click the end-frame number beside the playhead readout to set the timeline length in frames at the current rate.
 
 Under Preview, use Load reference image to trace a picture. It fits inside the frame and stays fixed to the screen as you orbit. Reference darkening adjusts the black tint. The image stays in the current tab and is excluded from fullscreen playback, project saves, and exports.

@@ -1035,7 +1035,7 @@ async function start() {
     dirty = true;
   });
 
-  const profiles = [[1, 4], [0.76, 4], [0.58, 4], [0.45, 3], [0.39, 2]];
+  const profiles = [[1, 4], [0.85, 3], [0.68, 2], [0.52, 2], [0.39, 1]];
   const previewQuality = $('preview-quality');
   const frameRate = $('frame-rate');
   const previewResolution = $('preview-resolution');
@@ -1099,7 +1099,11 @@ async function start() {
     view.referenceDarkening.value = modulationValue(referenceField.input.valueAsNumber, effects.noise.referenceDarkening,
       EFFECT_NOISE_BOUNDS.referenceDarkening, signals) / 100;
     const depth = modulationValue(effects.depth, effects.noise.depth, EFFECT_NOISE_BOUNDS.depth, signals);
-    const previewSamples = depth >= 2.5 ? (playing ? sampleCount * 2 : 16) : sampleCount;
+    let previewSamples = sampleCount;
+    if (depth >= 2.5) {
+      if (!playing) previewSamples = 16;
+      else if (!adaptive || quality === 0) previewSamples *= 2;
+    }
     const maxWidth = full ? WIDTH * 2 : WIDTH;
     const pixelRatio = full ? devicePixelRatio : Math.min(devicePixelRatio, 1.5);
     const width = Math.max(128, Math.round(Math.min(stage.clientWidth * pixelRatio, maxWidth) * scale));
@@ -1109,7 +1113,7 @@ async function start() {
 
     view.draw(simulation, simulationFrame, camera, effects, width, height, {
       exporting: false, sampleCount: previewSamples, backdrop: showHdri ? 'active' : undefined, black, frameRate: rate,
-      showReference: !previewFullscreen, overlay: showGuides ? guides : null, target: orbit.target,
+      fastTrails: adaptive, showReference: !previewFullscreen, overlay: showGuides ? guides : null, target: orbit.target,
       updateOverlay: () => updateGuideProgress(simulationFrame),
     });
     lastPreviewSamples = previewSamples;
@@ -1118,7 +1122,7 @@ async function start() {
       qualityFrames = elapsed = 0;
     } else if (adaptive && lastDraw > 0) {
       elapsed += now - lastDraw;
-      if (++qualityFrames >= 24) {
+      if (++qualityFrames >= 24 || elapsed >= 700) {
         const average = elapsed / qualityFrames;
         const interval = 1000 / rate;
         if (average > interval * 1.25 && quality < profiles.length - 1) quality++;

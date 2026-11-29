@@ -105,9 +105,16 @@ export class TrailCurve {
     return Number.isFinite(error) ? error : 0;
   }
 
-  tessellate(particle, head, time, duration) {
+  tessellate(particle, head, time, duration, useAnchors = false) {
     const spans = this.collect(particle, head, time, duration);
     if (!spans) return 0;
+    if (useAnchors) {
+      for (let i = 0; i <= spans; i++) {
+        this.samples[i].copy(this.anchors[i]);
+        this.fades[i] = this.anchorFades[i];
+      }
+      return spans;
+    }
     this.segmentCount = spans;
     this.spline.points.length = spans + 1;
     for (let i = 0; i <= spans; i++) this.spline.points[i] = this.anchors[i];

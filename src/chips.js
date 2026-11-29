@@ -1,4 +1,4 @@
-import { BufferGeometry, ExtrudeGeometry, Float32BufferAttribute, Path, Shape, Vector3 } from 'three/webgpu';
+import { BufferGeometry, CanvasTexture, ExtrudeGeometry, Float32BufferAttribute, Path, Shape, Vector3 } from 'three/webgpu';
 import outlines from './particle-glyphs.json' with { type: 'json' };
 
 const DEPTH = 0.22;
@@ -75,4 +75,36 @@ export function chipGeometries(beveled = false) {
   });
   geometries.push(facetedStar());
   return geometries;
+}
+
+export function chipSilhouetteAtlas(geometries) {
+  const tileSize = 64;
+  const columns = 4;
+  const rows = Math.ceil(geometries.length / columns);
+  const canvas = document.createElement('canvas');
+  canvas.width = columns * tileSize;
+  canvas.height = rows * tileSize;
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#fff';
+  for (const [index, geometry] of geometries.entries()) {
+    context.save();
+    context.translate((index % columns + 0.5) * tileSize, (Math.floor(index / columns) + 0.5) * tileSize);
+    context.scale(tileSize * 0.46, -tileSize * 0.46);
+    const { faces, facets } = geometry.userData;
+    if (facets) {
+      for (const triangle of facets) {
+        context.beginPath();
+        trace(context, triangle);
+        context.fill();
+      }
+    } else {
+      for (const contours of faces) {
+        context.beginPath();
+        for (const contour of contours) trace(context, contour);
+        context.fill('evenodd');
+      }
+    }
+    context.restore();
+  }
+  return { map: new CanvasTexture(canvas), columns, rows };
 }

@@ -7,6 +7,7 @@ import { colorWithPalette, particleTint } from './palette-color.js';
 import { TrailCurve, TRAIL_SEGMENT_LIMIT } from './trail-curve.js';
 
 export const TRAIL_PARTICLE_LIMIT = 32;
+const PREVIEW_SILHOUETTE_RADIUS = 2.5;
 
 export class MotionTrails {
   constructor(particles) {
@@ -35,6 +36,8 @@ export class MotionTrails {
     this.particleMatrix = new Matrix4();
     this.particlePosition = new Vector3();
     this.particleScale = new Vector3();
+    this.previewRotation = new Matrix4();
+    this.cameraPosition = new Vector3();
     this.distances = new Float64Array(TRAIL_SEGMENT_LIMIT + 1);
     this.curve = new TrailCurve();
     this.view = new Vector3();
@@ -43,9 +46,17 @@ export class MotionTrails {
     this.count = 0;
   }
 
-  begin(camera, width, height) {
+  begin(camera, width, height, fastTrails = false) {
     this.count = this.vertexCount = this.ribbonCount = 0;
     for (const batch of this.particles) batch.count = 0;
+    if (this.previewParticles) this.previewParticles.count = 0;
+    this.fastTrails = fastTrails && Boolean(this.previewParticles);
+    if (this.fastTrails) {
+      this.previewRotation.makeRotationFromQuaternion(camera.quaternion);
+      camera.getWorldPosition(this.cameraPosition);
+      this.pixelsPerUnit = Math.abs(camera.projectionMatrix.elements[0]) * width / 2;
+      this.near = camera.near;
+    }
     camera.getWorldDirection(this.view);
     this.curve.setCamera(camera, width, height);
   }
@@ -58,11 +69,14 @@ export class MotionTrails {
     if (!historyCount || duration <= 0 || widthScale <= 0) return;
 
     const { curve, sides, offset } = this;
-    const segments = curve.tessellate(particle, head, time, duration);
+    const width = size * scale * 0.34 * widthScale / 100;
+    const particleTrail = style.trailStyle === 'particles';
+    const useAnchors = this.fastTrails && particleTrail &&
+      width * this.pixelsPerUnit <= PREVIEW_SILHOUETTE_RADIUS * offset.subVectors(head, this.cameraPosition).dot(this.view);
+    const segments = curve.tessellate(particle, head, time, duration, useAnchors);
     if (!segments) return;
     const { samples, fades } = curve;
-    const width = size * scale * 0.34 * widthScale / 100;
-    if (style.trailStyle === 'particles') {
+    if (particleTrail) {
       this.addParticles(particle, segments, width, opacity, brightness, angle, color, time);
       return;
     }
@@ -129,9 +143,24 @@ export class MotionTrails {
       const flash = Math.max(0, Math.sin(time * (9 + variation * 7) + phase + slot * 2.4)) ** 5;
       const radius = width * (0.44 + 0.37 * variation) * (0.36 + 0.64 * fade);
       particlePosition.lerpVectors(samples[segment - 1], samples[segment], fraction);
-      particleRotation.set(phase + slot * 1.7 + time, variation * Math.PI * 2 + time * 1.4, phase - slot * 2.1);
-      particleMatrix.makeRotationFromEuler(particleRotation).scale(particleScale.setScalar(radius)).setPosition(particlePosition);
-      const batch = particles[(shape + slot) % particles.length];
+      const shapeIndex = (shape + slot) % particles.length;
+      let batch = particles[shapeIndex];
+      if (this.fastTrails) {
+        const depth = this.offset.subVectors(particlePosition, this.cameraPosition).dot(this.view);
+        if (depth < this.near - radius) continue;
+        if (radius * this.pixelsPerUnit <= PREVIEW_SILHOUETTE_RADIUS * depth) batch = this.previewParticles;
+      }
+      if (batch === this.previewParticles) {
+        const { atlasColumns, atlasRows } = batch.userData;
+        // Canvas textures flip vertically on upload. The first row is at the top of the atlas.
+        batch.geometry.attributes.trailTile.setXY(batch.count, shapeIndex % atlasColumns,
+          atlasRows - 1 - Math.floor(shapeIndex / atlasColumns));
+        particleMatrix.copy(this.previewRotation);
+      } else {
+        particleRotation.set(phase + slot * 1.7 + time, variation * Math.PI * 2 + time * 1.4, phase - slot * 2.1);
+        particleMatrix.makeRotationFromEuler(particleRotation);
+      }
+      particleMatrix.scale(particleScale.setScalar(radius)).setPosition(particlePosition);
       const { lifetimeAppearance, paletteTint } = batch.geometry.attributes;
       const index = batch.count++;
       batch.setMatrixAt(index, particleMatrix);
