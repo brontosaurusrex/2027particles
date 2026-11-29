@@ -1446,16 +1446,18 @@ async function start() {
         : ARCHIVE_NAME.replace('.zip', `${suffix}.zip`);
       destination = movie ? await temporaryExport('mov') : await chooseDestination(filename);
       signal.throwIfAborted();
+      const startedAt = performance.now();
       progress.hidden = false;
       exportStatus.hidden = false;
       exportStatus.textContent = `Rendering frame 1 of ${count}…`;
-      const onProgress = rendered => {
-        progress.value = rendered;
-        exportStatus.textContent = `Rendered ${rendered} of ${count} frames`;
+      const onProgress = exported => {
+        progress.value = exported;
+        exportStatus.textContent = `Exported ${exported} of ${count} frames`;
       };
       const file = movie
         ? await (await import('./movie.js')).renderMovie(view, snapshot, destination, format, signal, onProgress)
         : await renderArchive(view, snapshot, destination, signal, onProgress);
+      const elapsed = ((performance.now() - startedAt) / 1000).toFixed(1);
       if (file) {
         signal.throwIfAborted();
         downloadURL = URL.createObjectURL(file);
@@ -1464,10 +1466,10 @@ async function start() {
         done.download = filename;
         done.textContent = movie ? 'Download MOV' : 'Download ZIP';
         done.hidden = false;
-        exportStatus.textContent = `Export complete. If the download didn’t start, use ${done.textContent}.`;
+        exportStatus.textContent = `Export complete in ${elapsed} s. If the download didn’t start, use ${done.textContent}.`;
         done.click();
       } else {
-        exportStatus.textContent = 'The ZIP was saved.';
+        exportStatus.textContent = `The ZIP was saved in ${elapsed} s.`;
       }
     } catch (error) {
       await discardDestination(destination).catch(() => {});

@@ -120,18 +120,31 @@ export async function renderFrames(view, snapshot, signal, receive, onProgress) 
   const sampleCount = exportSamples(snapshot);
   const supersampled = snapshot.renderScale === 150;
   const scale = supersampled ? ANIMATION_SUPERSAMPLE : 1;
-  for (let frame = 1; frame <= frameCount; frame++) {
+  let pendingWrite = Promise.resolve();
+  try {
+    for (let frame = 1; frame <= frameCount; frame++) {
+      signal.throwIfAborted();
+      view.draw(simulation, simulationFrameAtRate(frame, frameRate), snapshot.camera, snapshot.effects, WIDTH * scale, HEIGHT * scale, {
+        exporting: true, supersampled, sampleCount, frameRate, target: snapshot.target, backdrop: snapshot.winter ? 'winter' : undefined,
+        black: snapshot.black,
+      });
+      const image = await view.readImage();
+      // Render one frame ahead while the previous one is encoded and written.
+      await pendingWrite;
+      signal.throwIfAborted();
+      pendingWrite = Promise.resolve(receive(image, frame)).then(() => {
+        signal.throwIfAborted();
+        onProgress(frame);
+      });
+      // The write can fail while the next GPU readback is pending.
+      pendingWrite.catch(() => {});
+    }
+    await pendingWrite;
     signal.throwIfAborted();
-    view.draw(simulation, simulationFrameAtRate(frame, frameRate), snapshot.camera, snapshot.effects, WIDTH * scale, HEIGHT * scale, {
-      exporting: true, supersampled, sampleCount, frameRate, target: snapshot.target, backdrop: snapshot.winter ? 'winter' : undefined,
-      black: snapshot.black,
-    });
-    const image = await view.readImage();
-    signal.throwIfAborted();
-    await receive(image, frame);
-    onProgress(frame);
+  } finally {
+    // Let the caller close or discard the output after the last write settles.
+    await pendingWrite.catch(() => {});
   }
-  signal.throwIfAborted();
 }
 
 export async function renderArchive(view, snapshot, destination, signal, onProgress) {
