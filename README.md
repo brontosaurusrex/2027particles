@@ -39,7 +39,7 @@ Drag the points on the Lifetime brightness curve or enter brightness percentages
 
 Sparkle amount controls how many particles and burst sparks can briefly flash with a star-shaped glint. Glints vary in size from particle to particle. The default is 0%, including for older projects that lack a saved sparkle amount.
 
-Every emitter uses a mix of ♥ hearts, ★ stars, ❄ snowflakes, ● solid circles, ✦ sparkles, ✿ flowers, ⚡ lightning bolts, ◆ diamonds, ▲ triangles, and ⏾ crescents. Solid circles appear twice as often as each other shape.
+Every emitter uses a mix of hearts, stars, snowflakes, solid circles, plus signs, sparkles, flowers, lightning bolts, diamonds, triangles, and crescents. The 3D shapes in the mix are a faceted star, a sphere, a torus, a hexagonal crystal, and a tetrahedron.
 
 Rotation speed sets the tumble rate in degrees per second. Rotation variation spreads that rate above and below the selected speed. Set speed to 0°/s to hold each particle's starting orientation.
 Particle trails take their rotation speed from the head particle. The rate falls from 3× at the head to 0.1× at the trail tip.

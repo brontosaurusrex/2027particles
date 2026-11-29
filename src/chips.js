@@ -1,4 +1,5 @@
-import { BufferGeometry, CanvasTexture, ExtrudeGeometry, Float32BufferAttribute, Path, Shape, Vector3 } from 'three/webgpu';
+import { BufferGeometry, CanvasTexture, ExtrudeGeometry, Float32BufferAttribute, Path, Shape, SphereGeometry,
+  TetrahedronGeometry, TorusGeometry, Vector3 } from 'three/webgpu';
 import outlines from './particle-glyphs.json' with { type: 'json' };
 
 const DEPTH = 0.22;
@@ -55,6 +56,42 @@ function facetedStar() {
   return geometry;
 }
 
+function solidChip(symbol, geometry) {
+  const positions = geometry.getAttribute('position');
+  const indices = geometry.getIndex();
+  const vertex = offset => {
+    const index = indices ? indices.getX(offset) : offset;
+    return [positions.getX(index), positions.getY(index), positions.getZ(index)];
+  };
+  const facets = [];
+  const count = indices?.count ?? positions.count;
+  for (let i = 0; i < count; i += 3) facets.push([vertex(i), vertex(i + 1), vertex(i + 2)]);
+  geometry.userData.symbol = symbol;
+  geometry.userData.facets = facets;
+  return geometry;
+}
+
+function hexagonalCrystal() {
+  const lowerRing = Array.from({ length: 6 }, (_, side) => {
+    const angle = side * Math.PI / 3;
+    return [0.42 * Math.cos(angle), -0.6, 0.42 * Math.sin(angle)];
+  });
+  const upperRing = lowerRing.map(([x, , z]) => [x, 0.6, z]);
+  const lowerTip = [0, -1, 0];
+  const upperTip = [0, 1, 0];
+  const positions = [];
+  for (const [side, lower] of lowerRing.entries()) {
+    const next = (side + 1) % lowerRing.length;
+    const upper = upperRing[side];
+    positions.push(...lower, ...upper, ...upperRing[next], ...lower, ...upperRing[next], ...lowerRing[next]);
+    positions.push(...lower, ...lowerRing[next], ...lowerTip, ...upper, ...upperTip, ...upperRing[next]);
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 export function chipGeometries(beveled = false) {
   const depth = beveled ? DEPTH - BEVEL * 2 : DEPTH;
   const options = beveled ? {
@@ -73,7 +110,11 @@ export function chipGeometries(beveled = false) {
     geometry.userData.depth = DEPTH;
     return geometry;
   });
-  geometries.push(facetedStar());
+  geometries.push(facetedStar(),
+    solidChip('sphere', new SphereGeometry(0.84, 12, 8)),
+    solidChip('torus', new TorusGeometry(0.66, 0.24, 8, 12)),
+    solidChip('hexagonal-crystal', hexagonalCrystal()),
+    solidChip('tetrahedron', new TetrahedronGeometry(1)));
   return geometries;
 }
 
@@ -92,11 +133,13 @@ export function chipSilhouetteAtlas(geometries) {
     context.scale(tileSize * 0.46, -tileSize * 0.46);
     const { faces, facets } = geometry.userData;
     if (facets) {
-      for (const triangle of facets) {
-        context.beginPath();
-        trace(context, triangle);
-        context.fill();
+      // The union of front-facing triangles preserves openings and fills shared edges.
+      context.beginPath();
+      for (const [a, b, c] of facets) {
+        const area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        if (area > 0) trace(context, [a, b, c]);
       }
+      context.fill();
     } else {
       for (const contours of faces) {
         context.beginPath();
