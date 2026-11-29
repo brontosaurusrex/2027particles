@@ -398,7 +398,7 @@ function emitterField(emitter, pattern) {
 }
 
 export class Simulation {
-  constructor(settings, emitters, particleShapes, visibleEmitterIds = null, sources = [], selectedEmitterId = null) {
+  constructor(settings, emitters, particleShapes, visibleEmitterIds = null, sources = []) {
     this.settings = settings;
     this.noiseSources = sources;
     this.simulationNoise = Object.keys(settings.noise ?? {}).length || emitters.some(emitter => Object.keys(emitter.noise ?? {}).length);
@@ -406,12 +406,14 @@ export class Simulation {
     this.shapeChoices = particleShapes.map((_, index) => index);
     this.circleShape = Math.max(0, particleShapes.indexOf('circle'));
     this.visibleEmitterIds = visibleEmitterIds;
-    const fieldEmitter = settings.attraction && emitters.find(emitter => emitter.id === selectedEmitterId);
-    const varyingField = fieldEmitter && settings.forceVariation;
-    const pattern = varyingField ? new SimplexNoise({
-      random: randomSource(settings.seed ^ Math.imul(fieldEmitter.id, 0x9e3779b9) ^ 0x5b821ed7),
-    }) : null;
-    this.emitterField = fieldEmitter ? emitterField(fieldEmitter, pattern) : null;
+    const sourceId = settings.attractionSourceId ?? null;
+    const fieldEmitters = settings.attraction ? emitters.filter(emitter => sourceId === null || emitter.id === sourceId) : [];
+    this.emitterFields = fieldEmitters.map(emitter => {
+      const pattern = settings.forceVariation ? new SimplexNoise({
+        random: randomSource(settings.seed ^ Math.imul(emitter.id, 0x9e3779b9) ^ 0x5b821ed7),
+      }) : null;
+      return emitterField(emitter, pattern);
+    });
     this.flowNoise = (settings.flowNoise || settings.noise?.flowNoise?.amount)
       ? new SimplexNoise({ random: randomSource(settings.seed ^ 0xec4d2da7) }) : null;
     this.reset();
@@ -667,7 +669,10 @@ export class Simulation {
       velocity.x += (forceWind[0] + turbulence * Math.sin(position.y * 1.4 + start * 2.5 + phase)) * forceTime;
       velocity.y += (forceWind[1] - gravity + turbulence * Math.sin(position.z * 1.8 - start * 1.8 + phase * 2)) * forceTime;
       velocity.z += (forceWind[2] + turbulence * Math.sin(position.x * 1.7 + start * 1.9 - phase)) * forceTime;
-      if (attraction) this.emitterField?.(position, velocity, attraction * forceTime, fieldVariation);
+      if (attraction) {
+        const impulse = attraction * forceTime;
+        for (const field of this.emitterFields) field(position, velocity, impulse, fieldVariation);
+      }
       if (flowNoise && this.flowNoise) {
         const x = position.x * 0.55, y = position.y * 0.55, z = position.z * 0.55, time = sampleTime * 0.65;
         const impulse = flowNoise * forceTime;

@@ -81,9 +81,9 @@ A short chime plays when a rendered export is ready.
 
 Increase Air drag under Forces to slow particles throughout their flight and keep wind and turbulence from carrying them as far.
 
-Attract / repel acts on the nearest point of the selected emitter’s whole shape. Positive values pull particles toward it, negative values push them away, and zero switches the force off. Inside a filled area, particles are pulled toward or pushed away from its plane. The selected emitter can drive the force even while muted. 3D flow noise adds a smooth force that changes across space and time. Both controls default to zero and save with the project.
+Attract / repel combines the force from all emitter shapes by default. Positive values pull particles toward the shapes, negative values push them away, and zero switches the force off. Inside a filled area, particles are pulled toward or pushed away from its plane. Use **Attract / repel source** to choose a single emitter. Mute and Solo affect visibility while the source setting controls the force. Older projects with an active force keep their saved emitter as the source. 3D flow noise adds a smooth force that changes across space and time. Both controls default to zero and save with the project.
 
-Force variation changes Attract / repel strength by position on the selected shape. At 0% it applies uniformly. Higher values create a fixed pattern of stronger and weaker patches that moves with the emitter. The slider saves with the project.
+Force variation changes Attract / repel strength by position on each source shape. At 0% it applies uniformly. Higher values create fixed patterns of stronger and weaker patches that move with the emitters. The slider saves with the project.
 
 Under Forces → Shockwave, use Place center and click the current drawing plane to position and enable the wave. Set Fire time in seconds or copy the current playhead time, then adjust Expansion speed and Kick. The expanding sphere pushes each particle outward once as it passes, including sparks born by a split. The center marker is visible in the paused editor. The settings are saved with the project, and older projects open with the shockwave disabled.
 

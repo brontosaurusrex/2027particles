@@ -51,7 +51,7 @@ async function start() {
 
   const forces = {
     gravity: 2.2, wind: [0.35, 0, -0.20], turbulence: 0.90, drag: 1.5,
-    attraction: 0, forceVariation: 0, flowNoise: 0, seed: 2027, noise: {},
+    attraction: 0, attractionSourceId: null, forceVariation: 0, flowNoise: 0, seed: 2027, noise: {},
     shockwave: structuredClone(SHOCKWAVE_DEFAULTS),
   };
   const effects = {
@@ -71,7 +71,7 @@ async function start() {
   let nextId = 2;
   let selected = demo;
   let soloEmitterId = null;
-  let simulation = new Simulation(forces, emitters, view.particleShapes, visibleEmitterIds(), noiseSources, selected?.id);
+  let simulation = new Simulation(forces, emitters, view.particleShapes, visibleEmitterIds(), noiseSources);
   let playing = true;
   let playStart = performance.now();
   let playFrame = 1;
@@ -160,7 +160,7 @@ async function start() {
   }
 
   function invalidateSimulation() {
-    simulation = new Simulation(forces, emitters, view.particleShapes, visibleEmitterIds(), noiseSources, selected?.id);
+    simulation = new Simulation(forces, emitters, view.particleShapes, visibleEmitterIds(), noiseSources);
     dirty = true;
   }
 
@@ -680,14 +680,22 @@ async function start() {
   });
   const soloButton = $('solo-emitter');
   const muteButton = $('mute-emitter');
+  const attractionSource = $('attraction-source');
+  function emitterLabel(emitter) {
+    if (emitter.id === demo.id) return 'Demo line';
+    const name = emitter.primitive ? `${emitter.primitive} ${emitter.kind}` : emitter.kind;
+    return `${name[0].toUpperCase() + name.slice(1)} ${emitter.id}`;
+  }
   function updateEmitterMenu() {
     const menu = $('emitters');
     menu.replaceChildren(...emitters.map(emitter => {
-      const name = emitter.primitive ? `${emitter.primitive} ${emitter.kind}` : emitter.kind;
-      const label = emitter.id === demo.id ? 'Demo line' : `${name[0].toUpperCase() + name.slice(1)} ${emitter.id}`;
       const visibility = emitter.id === soloEmitterId ? ' · Solo' : emitter.muted ? ' · Muted' : '';
-      return new Option(label + visibility, emitter.id, false, emitter === selected);
+      return new Option(emitterLabel(emitter) + visibility, emitter.id, false, emitter === selected);
     }));
+    attractionSource.replaceChildren(new Option('All emitters', ''),
+      ...emitters.map(emitter => new Option(emitterLabel(emitter), emitter.id)));
+    attractionSource.value = forces.attractionSourceId ?? '';
+    attractionSource.disabled = !emitters.length;
     if (!selected) menu.add(new Option('Draw an emitter', ''));
     menu.disabled = !selected;
     $('emitter-controls').hidden = !selected;
@@ -826,7 +834,6 @@ async function start() {
     selected = emitters.find(emitter => emitter.id === Number(event.target.value));
     updateInspector();
     updateGuides();
-    if (forces.attraction) invalidateSimulation();
   });
   function updateEmitterVisibility() {
     simulation.visibleEmitterIds = visibleEmitterIds();
@@ -854,6 +861,7 @@ async function start() {
   $('delete-emitter').addEventListener('click', () => {
     if (!selected) return;
     if (soloEmitterId === selected.id) soloEmitterId = null;
+    if (forces.attractionSourceId === selected.id) forces.attractionSourceId = null;
     emitters.splice(emitters.indexOf(selected), 1);
     selected = emitters.at(-1);
     updateInspector();
@@ -879,10 +887,15 @@ async function start() {
       attachNoise(field, forces, key, FORCE_BOUNDS[key], invalidateSimulation);
     }
   }
-  forceFields.find(field => field.key === 'attraction').input.title =
-    'Uses the selected emitter’s whole shape. Positive attracts, negative repels, and zero turns the force off.';
+  const attractionField = forceFields.find(field => field.key === 'attraction');
+  attractionField.input.title = 'Positive attracts, negative repels, and zero turns the force off.';
+  attractionField.row.after(attractionSource.closest('label'));
+  attractionSource.addEventListener('change', () => {
+    forces.attractionSourceId = Number(attractionSource.value) || null;
+    invalidateSimulation();
+  });
   forceFields.find(field => field.key === 'forceVariation').input.title =
-    'Varies Attract / repel strength by position along the selected emitter’s shape.';
+    'Varies Attract / repel strength by position along each source emitter’s shape.';
   forceFields.find(field => field.key === 'flowNoise').input.title = 'A smooth 3D force that varies across space and time.';
   const seedField = numberField(forcePanel, 'Seed', 0, 4294967295, 1, forces.seed, value => {
     forces.seed = Math.round(value);
@@ -1564,7 +1577,6 @@ async function start() {
       dofSamples: chosenDofSamples(printSampling),
       forces: structuredClone(forces),
       emitters: structuredClone(emitters),
-      selectedEmitterId: selected?.id,
       visibleEmitterIds: visibleEmitterIds(),
     };
     const baseName = `${frameExportName(frameNumber, snapshot.visibleEmitterIds)}_print.png`;
@@ -1651,7 +1663,6 @@ async function start() {
         dofSamples: chosenDofSamples(sequenceSampling),
         forces: structuredClone(forces),
         emitters: structuredClone(emitters),
-        selectedEmitterId: selected?.id,
         visibleEmitterIds: visibleEmitterIds(),
         winter: $('export-background').value === 'winter',
         black: $('export-background').value === 'black',

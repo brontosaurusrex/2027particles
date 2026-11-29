@@ -144,6 +144,11 @@ export function decodeProject(contents) {
   const nextEmitterId = integer(project.nextEmitterId, Math.max(0, ...ids) + 1, Number.MAX_SAFE_INTEGER, 'next emitter ID');
 
   const forces = object(project.forces, 'forces');
+  const attraction = number(forces.attraction ?? 0, ...FORCE_BOUNDS.attraction, 'attract / repel');
+  // Older projects with an active force used the emitter selected when they were saved.
+  const attractionSourceId = Object.hasOwn(forces, 'attractionSourceId') ? forces.attractionSourceId :
+    attraction ? selectedEmitterId : null;
+  if (attractionSourceId !== null && !ids.has(attractionSourceId)) invalid('attract / repel source');
   const forceNoise = assignments(forces.noise, FORCE_BOUNDS);
   const forceVariation = Math.max(number(forces.forceVariation ?? 0, ...FORCE_BOUNDS.forceVariation, 'force variation'),
     forceNoise.attraction?.amount ?? 0, forceNoise.forceVariation?.amount ?? 0);
@@ -163,7 +168,7 @@ export function decodeProject(contents) {
     emitters, selectedEmitterId, soloEmitterId, nextEmitterId, noiseSources,
     forces: {
       ...boundedSettings(forces, { gravity: [-10, 10], turbulence: [0, 10], drag: [0, 8] }, 'force'),
-      attraction: number(forces.attraction ?? 0, ...FORCE_BOUNDS.attraction, 'attract / repel'),
+      attraction, attractionSourceId,
       forceVariation,
       flowNoise: number(forces.flowNoise ?? 0, ...FORCE_BOUNDS.flowNoise, '3D flow noise'),
       wind: vector(forces.wind, 3, -8, 8, 'wind'),
