@@ -7,7 +7,7 @@ import { chipGeometries } from './chips.js';
 import { CAPACITY, FPS, STEP } from './simulation.js';
 import { EFFECT_BOUNDS, EMITTER_BOUNDS, FOCAL_LENGTH_BOUNDS, LIVE_EMITTER_KEYS, MATERIAL_DEFAULTS,
   modulateSettings, modulationValue } from './modulation.js';
-import { MotionTrails } from './trails.js';
+import { MotionTrails, TRAIL_PARTICLE_LIMIT } from './trails.js';
 import { colorWithPalette, particleTint } from './palette-color.js';
 import { brightnessAt, DEFAULT_BRIGHTNESS } from './lifetime.js';
 
@@ -101,8 +101,15 @@ class ParticleRenderer {
     sparkleGeometry.userData.outline = points;
     this.sparks = this.createBatch(sparkleGeometry, spark);
     this.sparks.renderOrder = 1;
-    this.trails = new MotionTrails();
-    this.scene.add(this.trails.mesh, this.trails.beads);
+    // The trail cycles through the same shapes, so no head uses more than this share of a batch.
+    const trailCapacity = CAPACITY * Math.ceil(TRAIL_PARTICLE_LIMIT / this.sharpGeometries.length);
+    const trailParticles = this.sharpGeometries.map(geometry => {
+      const batch = this.createBatch(geometry.clone(), gold, trailCapacity);
+      batch.renderOrder = -0.5;
+      return batch;
+    });
+    this.trails = new MotionTrails(trailParticles);
+    this.scene.add(this.trails.mesh);
 
     const colorType = this.isWebGL && !renderer.backend.extensions.has('EXT_color_buffer_float')
       ? THREE.UnsignedByteType : THREE.HalfFloatType;
@@ -248,12 +255,12 @@ class ParticleRenderer {
     this.beveled = beveled;
   }
 
-  createBatch(geometry, material) {
-    const appearance = new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY * 3), 3);
+  createBatch(geometry, material, capacity = CAPACITY) {
+    const appearance = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
     geometry.setAttribute('lifetimeAppearance', appearance.setUsage(THREE.DynamicDrawUsage));
     geometry.setAttribute('paletteTint',
-      new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY * 3), 3).setUsage(THREE.DynamicDrawUsage));
-    const mesh = new THREE.InstancedMesh(geometry, material, CAPACITY);
+      new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    const mesh = new THREE.InstancedMesh(geometry, material, capacity);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.setColorAt(0, new THREE.Color(1, 1, 1));
     mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
@@ -287,7 +294,7 @@ class ParticleRenderer {
     const styles = new Map();
     chips.forEach(mesh => { mesh.count = 0; });
     sparks.count = 0;
-    trails.begin(camera, effects, width, height);
+    trails.begin(camera, width, height);
     simulation.sample(time, (particle, fraction, age) => {
       const { rotation, spin, death, birth } = particle;
       const lifetime = particle.lifetime ?? (death - birth);
@@ -304,8 +311,9 @@ class ParticleRenderer {
       const angle = baseStyle.noise?.hueVariation?.amount && particle.hueFactor !== undefined
         ? particle.hueFactor * THREE.MathUtils.degToRad(style.hueVariation)
         : particle.hue ?? 0;
+      const color = GOLD[particle.shade];
       object.position.lerpVectors(particle.previous, particle.position, fraction);
-      trails.add(particle, object.position, time, lifeScale, opacity, brightness, style, angle);
+      trails.add(particle, object.position, time, lifeScale, opacity, brightness, style, angle, color);
       if (particle.style?.trailOnly) return;
       object.rotation.set(...rotation);
       this.spinAxis.fromArray(spin);
@@ -317,7 +325,7 @@ class ParticleRenderer {
       const index = mesh.count++;
       const tint = particleTint(particle);
       mesh.setMatrixAt(index, object.matrix);
-      mesh.setColorAt(index, GOLD[particle.shade]);
+      mesh.setColorAt(index, color);
       mesh.geometry.attributes.lifetimeAppearance.setXYZ(index, opacity, brightness, angle);
       mesh.geometry.attributes.paletteTint.setXYZ(index, ...tint);
 
@@ -341,7 +349,7 @@ class ParticleRenderer {
       }
     });
     trails.finish();
-    for (const batch of [...chips, sparks]) {
+    for (const batch of [...chips, sparks, ...trails.particles]) {
       if (!batch.count) continue;
       batch.instanceMatrix.addUpdateRange(0, batch.count * 16);
       batch.instanceMatrix.needsUpdate = true;

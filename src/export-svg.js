@@ -214,32 +214,12 @@ function vectorTrails(trails, camera) {
   return { gradients: gradients.join('\n'), paths: paths.join('\n') };
 }
 
-function vectorTrailParticles(beads, camera) {
-  const paths = [];
-  const matrix = new Matrix4();
-  const point = new Vector3();
-  const { trailAppearance, paletteTint } = beads.geometry.attributes;
-  for (let index = 0; index < beads.count; index++) {
-    beads.getMatrixAt(index, matrix);
-    point.setFromMatrixPosition(matrix).applyMatrix4(camera.matrixWorldInverse);
-    if (point.z > -camera.near || point.z < -camera.far) continue;
-    const center = project(point, camera);
-    const radius = matrix.getMaxScaleOnAxis() * camera.projectionMatrix.elements[0] * WIDTH / (-2 * point.z);
-    if (radius < 0.005 || center.x + radius < 0 || center.x - radius > WIDTH ||
-        center.y + radius < 0 || center.y - radius > HEIGHT) continue;
-    const color = rotateHue(tintVectorColor(trailGold.clone(), paletteTint, index), trailAppearance.getZ(index))
-      .multiplyScalar(trailAppearance.getY(index) * 1.45).getHexString();
-    paths.push(`<circle cx="${coordinate(center.x)}" cy="${coordinate(center.y)}" r="${coordinate(radius)}" fill="#${color}" opacity="${alpha(trailAppearance.getX(index))}"/>`);
-  }
-  return paths.join('\n');
-}
-
 export function renderVectorFrame(view, simulation, frame, camera, effects, frameNumber = frame) {
   camera.updateMatrixWorld(true);
   simulation.seek(frame);
   view.updateInstances(simulation, frame * STEP, camera, effects);
   const trails = vectorTrails(view.trails, camera);
-  const trailParticles = vectorTrailParticles(view.trails.beads, camera);
+  const trailParticles = vectorParticles(view.trails.particles, camera);
   const chips = vectorParticles(view.chips, camera);
   const glints = vectorParticles([view.sparks], camera, true);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}">
