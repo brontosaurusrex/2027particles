@@ -806,7 +806,7 @@ async function start() {
     selected = emitters.find(emitter => emitter.id === Number(event.target.value));
     updateInspector();
     updateGuides();
-    if (forces.attraction || forces.noise.attraction?.amount) invalidateSimulation();
+    if (forces.attraction) invalidateSimulation();
   });
   function updateEmitterVisibility() {
     simulation.visibleEmitterIds = visibleEmitterIds();
@@ -855,12 +855,14 @@ async function start() {
   ];
   for (const field of forceFields) {
     const key = typeof field.key === 'number' ? WIND_KEYS[field.key] : field.key;
-    attachNoise(field, forces, key, FORCE_BOUNDS[key], invalidateSimulation);
+    if (key !== 'attraction' && key !== 'forceVariation') {
+      attachNoise(field, forces, key, FORCE_BOUNDS[key], invalidateSimulation);
+    }
   }
   forceFields.find(field => field.key === 'attraction').input.title =
     'Uses the selected emitter’s whole shape. Positive attracts, negative repels, and zero turns the force off.';
   forceFields.find(field => field.key === 'forceVariation').input.title =
-    'Varies Attract / repel strength along the selected emitter and over time.';
+    'Varies Attract / repel strength by position along the selected emitter’s shape.';
   forceFields.find(field => field.key === 'flowNoise').input.title = 'A smooth 3D force that varies across space and time.';
   const seedField = numberField(forcePanel, 'Seed', 0, 4294967295, 1, forces.seed, value => {
     forces.seed = Math.round(value);

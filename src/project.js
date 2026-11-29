@@ -144,6 +144,11 @@ export function decodeProject(contents) {
   const nextEmitterId = integer(project.nextEmitterId, Math.max(0, ...ids) + 1, Number.MAX_SAFE_INTEGER, 'next emitter ID');
 
   const forces = object(project.forces, 'forces');
+  const forceNoise = assignments(forces.noise, FORCE_BOUNDS);
+  const forceVariation = Math.max(number(forces.forceVariation ?? 0, ...FORCE_BOUNDS.forceVariation, 'force variation'),
+    forceNoise.attraction?.amount ?? 0, forceNoise.forceVariation?.amount ?? 0);
+  delete forceNoise.attraction;
+  delete forceNoise.forceVariation;
   const shockwave = object(forces.shockwave ?? SHOCKWAVE_DEFAULTS, 'shockwave');
   const camera = object(project.camera, 'camera');
   const editor = object(project.editor, 'editor');
@@ -159,11 +164,11 @@ export function decodeProject(contents) {
     forces: {
       ...boundedSettings(forces, { gravity: [-10, 10], turbulence: [0, 10], drag: [0, 8] }, 'force'),
       attraction: number(forces.attraction ?? 0, ...FORCE_BOUNDS.attraction, 'attract / repel'),
-      forceVariation: number(forces.forceVariation ?? 0, ...FORCE_BOUNDS.forceVariation, 'force variation'),
+      forceVariation,
       flowNoise: number(forces.flowNoise ?? 0, ...FORCE_BOUNDS.flowNoise, '3D flow noise'),
       wind: vector(forces.wind, 3, -8, 8, 'wind'),
       seed: integer(forces.seed, 0, 4294967295, 'seed'),
-      noise: assignments(forces.noise, FORCE_BOUNDS),
+      noise: forceNoise,
       shockwave: {
         ...boundedSettings(shockwave, SHOCKWAVE_BOUNDS, 'shockwave'),
         enabled: boolean(shockwave.enabled, 'shockwave enabled'),

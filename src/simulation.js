@@ -351,7 +351,7 @@ function emitterField(emitter, pattern) {
   const tree = fieldTree(blocks);
   const stack = [];
 
-  return (position, velocity, impulse, variation, time) => {
+  return (position, velocity, impulse, variation) => {
     local.copy(position).sub(origin).applyQuaternion(inverse);
     const { x, y, z } = local;
     let nearestSquared = Infinity, nearestX = x, nearestY = y;
@@ -387,7 +387,7 @@ function emitterField(emitter, pattern) {
     if (variation && pattern) {
       const sourceX = inside ? x : x + nearestX;
       const sourceY = inside ? y : y + nearestY;
-      const noise = pattern.noise3d(sourceX * 0.7, sourceY * 0.7, time * 0.45);
+      const noise = pattern.noise(sourceX * 0.7, sourceY * 0.7);
       impulse *= 1 + MathUtils.clamp(noise, -1, 1) * variation;
     }
     // Soften the force near the surface and reduce its strength with distance.
@@ -406,9 +406,8 @@ export class Simulation {
     this.shapeChoices = particleShapes.map((_, index) => index);
     this.circleShape = Math.max(0, particleShapes.indexOf('circle'));
     this.visibleEmitterIds = visibleEmitterIds;
-    const fieldEmitter = (settings.attraction || settings.noise?.attraction?.amount) &&
-      emitters.find(emitter => emitter.id === selectedEmitterId);
-    const varyingField = fieldEmitter && (settings.forceVariation || settings.noise?.forceVariation?.amount);
+    const fieldEmitter = settings.attraction && emitters.find(emitter => emitter.id === selectedEmitterId);
+    const varyingField = fieldEmitter && settings.forceVariation;
     const pattern = varyingField ? new SimplexNoise({
       random: randomSource(settings.seed ^ Math.imul(fieldEmitter.id, 0x9e3779b9) ^ 0x5b821ed7),
     }) : null;
@@ -515,7 +514,7 @@ export class Simulation {
     const end = ++this.frame * STEP;
     const signals = this.simulationNoise ? this.noiseAt(start) : [];
     const { gravity, wind, turbulence, drag = 0, attraction = 0, forceVariation = 0, flowNoise = 0 } =
-      modulateSettings(this.settings, FORCE_BOUNDS, signals, ['gravity', 'turbulence', 'drag', 'attraction', 'forceVariation', 'flowNoise']);
+      modulateSettings(this.settings, FORCE_BOUNDS, signals, ['gravity', 'turbulence', 'drag', 'flowNoise']);
     const fieldVariation = forceVariation / 100;
     const forceWind = this.settings.noise ? WIND_KEYS.map((key, axis) =>
       modulationValue(wind[axis], this.settings.noise[key], FORCE_BOUNDS[key], signals)) : wind;
@@ -668,7 +667,7 @@ export class Simulation {
       velocity.x += (forceWind[0] + turbulence * Math.sin(position.y * 1.4 + start * 2.5 + phase)) * forceTime;
       velocity.y += (forceWind[1] - gravity + turbulence * Math.sin(position.z * 1.8 - start * 1.8 + phase * 2)) * forceTime;
       velocity.z += (forceWind[2] + turbulence * Math.sin(position.x * 1.7 + start * 1.9 - phase)) * forceTime;
-      if (attraction) this.emitterField?.(position, velocity, attraction * forceTime, fieldVariation, sampleTime);
+      if (attraction) this.emitterField?.(position, velocity, attraction * forceTime, fieldVariation);
       if (flowNoise && this.flowNoise) {
         const x = position.x * 0.55, y = position.y * 0.55, z = position.z * 0.55, time = sampleTime * 0.65;
         const impulse = flowNoise * forceTime;
