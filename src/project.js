@@ -158,6 +158,7 @@ export function decodeProject(contents) {
     forces: {
       ...boundedSettings(forces, { gravity: [-10, 10], turbulence: [0, 10], drag: [0, 8] }, 'force'),
       attraction: number(forces.attraction ?? 0, ...FORCE_BOUNDS.attraction, 'attract / repel'),
+      forceVariation: number(forces.forceVariation ?? 0, ...FORCE_BOUNDS.forceVariation, 'force variation'),
       flowNoise: number(forces.flowNoise ?? 0, ...FORCE_BOUNDS.flowNoise, '3D flow noise'),
       wind: vector(forces.wind, 3, -8, 8, 'wind'),
       seed: integer(forces.seed, 0, 4294967295, 'seed'),

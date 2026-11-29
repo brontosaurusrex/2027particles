@@ -18,7 +18,7 @@ export const EMITTER_BOUNDS = {
 
 export const FORCE_BOUNDS = {
   gravity: [-10, 10], turbulence: [0, 10], drag: [0, 8],
-  attraction: [-20, 20], flowNoise: [0, 10],
+  attraction: [-20, 20], forceVariation: [0, 100], flowNoise: [0, 10],
   windX: [-8, 8], windY: [-8, 8], windZ: [-8, 8],
 };
 export const WIND_KEYS = ['windX', 'windY', 'windZ'];

@@ -13,6 +13,7 @@ import {
   renderArchive, renderPrintFrame, temporaryExport,
 } from './export.js';
 import { renderVectorFrame } from './export-svg.js';
+import { playExportChime, prepareExportChime } from './export-sound.js';
 import { mountBrightnessEditor } from './brightness-editor.js';
 import { mountProjectSlots } from './project-slots.js';
 import { EFFECT_NOISE_BOUNDS, EMITTER_BOUNDS, FORCE_BOUNDS, MATERIAL_DEFAULTS, NOISE_DEFAULTS, WIND_KEYS,
@@ -46,7 +47,8 @@ async function start() {
   const orbit = new OrbitControls(camera, renderer.domElement);
 
   const forces = {
-    gravity: 2.2, wind: [0.35, 0, -0.20], turbulence: 0.90, drag: 1.5, attraction: 0, flowNoise: 0, seed: 2027, noise: {},
+    gravity: 2.2, wind: [0.35, 0, -0.20], turbulence: 0.90, drag: 1.5,
+    attraction: 0, forceVariation: 0, flowNoise: 0, seed: 2027, noise: {},
     shockwave: structuredClone(SHOCKWAVE_DEFAULTS),
   };
   const effects = {
@@ -845,6 +847,7 @@ async function start() {
     ...settingsRanges(forcePanel, forces, [
       ['turbulence', 'Turbulence', 0, 10, 0.05], ['drag', 'Air drag', 0, 8, 0.1, ' /s'],
       ['attraction', 'Attract / repel', ...FORCE_BOUNDS.attraction, 0.1],
+      ['forceVariation', 'Force variation', ...FORCE_BOUNDS.forceVariation, 1, '%'],
       ['flowNoise', '3D flow noise', ...FORCE_BOUNDS.flowNoise, 0.1],
     ], invalidateSimulation),
   ];
@@ -854,6 +857,8 @@ async function start() {
   }
   forceFields.find(field => field.key === 'attraction').input.title =
     'Uses the selected emitter’s whole shape. Positive attracts, negative repels, and zero turns the force off.';
+  forceFields.find(field => field.key === 'forceVariation').input.title =
+    'Varies Attract / repel strength along the selected emitter and over time.';
   forceFields.find(field => field.key === 'flowNoise').input.title = 'A smooth 3D force that varies across space and time.';
   const seedField = numberField(forcePanel, 'Seed', 0, 4294967295, 1, forces.seed, value => {
     forces.seed = Math.round(value);
@@ -1418,6 +1423,7 @@ async function start() {
 
   $('export-svg').addEventListener('click', async () => {
     if (exporting) return;
+    prepareExportChime();
     try {
       const simulationFrame = simulationFrameAtRate(frame, activeRate);
       const animatedCamera = view.frameCamera(simulation, camera, effects, simulationFrame, orbit.target);
@@ -1425,6 +1431,7 @@ async function start() {
       const svg = renderVectorFrame(view, simulation, simulationFrame, animatedCamera, styledEffects, frame);
       const filename = await numberedExportName(`${frameExportName(frame, simulation.visibleEmitterIds)}.svg`);
       downloadFile(svg, 'image/svg+xml', filename);
+      playExportChime();
     } catch (error) {
       $('hint').textContent = 'Could not export this frame as SVG.';
       console.error(error);
@@ -1443,6 +1450,7 @@ async function start() {
   $('print-form').addEventListener('submit', async event => {
     event.preventDefault();
     if (exporting) return;
+    prepareExportChime();
     printDialog.close();
     exporting = printExport = new AbortController();
     const { signal } = printExport;
@@ -1470,6 +1478,7 @@ async function start() {
       });
       signal.throwIfAborted();
       downloadFile(png, 'image/png', filename);
+      playExportChime();
     } catch (error) {
       if (error.name !== 'AbortError') {
         $('hint').textContent = 'Could not export the print PNG.';
@@ -1504,6 +1513,7 @@ async function start() {
   $('export-form').addEventListener('submit', async event => {
     event.preventDefault();
     if (exporting) return;
+    prepareExportChime();
     exporting = new AbortController();
     const signal = exporting.signal;
     const rate = activeRate;
@@ -1579,6 +1589,7 @@ async function start() {
       } else {
         exportStatus.textContent = 'The ZIP was saved.';
       }
+      playExportChime();
     } catch (error) {
       await discardDestination(destination).catch(() => {});
       exportStatus.hidden = false;
