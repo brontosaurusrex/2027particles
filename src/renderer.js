@@ -1,12 +1,12 @@
 import * as THREE from 'three/webgpu';
-import { attribute, Fn, materialColor, mix, nodeObject, normalView, output, packNormalToRGB, renderOutput, sample,
+import { attribute, Fn, luminance, materialColor, mix, nodeObject, normalView, output, packNormalToRGB, renderOutput, sample, smoothstep,
   texture, uniform, unpackRGBToNormal, uv, vec2, vec4 } from 'three/tsl';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import BloomNode from 'three/addons/tsl/display/BloomNode.js';
 import SSRNode from 'three/addons/tsl/display/SSRNode.js';
 import { chipGeometries, chipSilhouetteAtlas } from './chips.js';
 import { CAPACITY, FPS, STEP } from './simulation.js';
-import { EFFECT_BOUNDS, EMITTER_BOUNDS, FOCAL_LENGTH_BOUNDS, LIVE_EMITTER_KEYS, MATERIAL_DEFAULTS,
+import { DEFAULT_BLOOM_THRESHOLD, EFFECT_BOUNDS, EMITTER_BOUNDS, FOCAL_LENGTH_BOUNDS, LIVE_EMITTER_KEYS, MATERIAL_DEFAULTS,
   modulateSettings, modulationValue } from './modulation.js';
 import { MotionTrails, TRAIL_PARTICLE_LIMIT } from './trails.js';
 import { colorWithPalette, particleTint } from './palette-color.js';
@@ -32,11 +32,20 @@ class ParticleSSRNode extends SSRNode {
   }
 }
 
+const bloomHighPass = Fn(({ input, threshold, smoothWidth }) => {
+  const brightness = luminance(input.rgb);
+  const knee = smoothstep(threshold, threshold.add(smoothWidth), brightness);
+  // Compress very bright contributions before blurring them into a wide halo.
+  const shoulder = brightness.sub(0.85).max(0).mul(0.9).add(1);
+  return input.mul(knee.div(shoulder));
+});
+
 class ParticleBloomNode extends BloomNode {
   constructor(source) {
-    super(texture(source.texture), 1, 0.35, 0.55);
+    super(texture(source.texture), 1, 0.35, DEFAULT_BLOOM_THRESHOLD);
     this.source = source;
-    this.smoothWidth.value = 0.35;
+    this.highPassFn = bloomHighPass;
+    this.smoothWidth.value = 0.65;
     // Back-to-back exports can render more than once within a browser frame.
     this.updateBeforeType = THREE.NodeUpdateType.RENDER;
   }
@@ -110,7 +119,7 @@ class ParticleRenderer {
     this.environments = {};
 
     const gold = setLifetimeAppearance(new THREE.MeshStandardNodeMaterial({
-      metalness: 0.80, roughness: 0.22, emissive: 0xe89c32, emissiveIntensity: 0.34,
+      ...MATERIAL_DEFAULTS, emissive: 0xe89c32, emissiveIntensity: 0.34,
       transparent: true, depthWrite: false,
     }));
     this.finish = Object.fromEntries(Object.entries(MATERIAL_DEFAULTS).map(([key, value]) => [key, uniform(value)]));
@@ -567,6 +576,7 @@ class ParticleRenderer {
     if (settings.bloom > 0 && this.supportsBloom) {
       const pass = this.bloomPass ??= nodeObject(new ParticleBloomNode(accumulation));
       pass.strength.value = settings.bloom;
+      pass.threshold.value = settings.bloomThreshold ?? DEFAULT_BLOOM_THRESHOLD;
       if (reference) {
         composite = reference.bloomQuad ??= this.createReferenceComposite(reference.texture, pass.rgb);
       } else if (supersampleOutput) {

@@ -3,7 +3,9 @@ export const MAX_TRAIL_MS = 6000;
 export const MAX_FOCUS_DISTANCE = 300;
 export const FOCAL_LENGTH_BOUNDS = [25, 200];
 
-export const MATERIAL_DEFAULTS = { metalness: 0.8, roughness: 0.22 };
+export const MATERIAL_DEFAULTS = { metalness: 1, roughness: 0.05 };
+export const DEFAULT_BLOOM_THRESHOLD = 0.3;
+export const BLOOM_THRESHOLD_BOUNDS = [0, 3];
 export const NOISE_DEFAULTS = [{ rate: 0.5, detail: 20 }, { rate: 1, detail: 20 }, { rate: 2, detail: 20 }];
 export const CHANNEL_BOUNDS = { rate: [0.05, 8], detail: [0, 100] };
 

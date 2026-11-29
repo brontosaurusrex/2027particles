@@ -16,7 +16,8 @@ import { renderVectorFrame } from './export-svg.js';
 import { playExportChime, prepareExportChime } from './export-sound.js';
 import { mountBrightnessEditor } from './brightness-editor.js';
 import { mountProjectSlots } from './project-slots.js';
-import { EFFECT_NOISE_BOUNDS, EMITTER_BOUNDS, FORCE_BOUNDS, MATERIAL_DEFAULTS, NOISE_DEFAULTS, WIND_KEYS,
+import { BLOOM_THRESHOLD_BOUNDS, DEFAULT_BLOOM_THRESHOLD, EFFECT_NOISE_BOUNDS, EMITTER_BOUNDS, FORCE_BOUNDS,
+  MATERIAL_DEFAULTS, NOISE_DEFAULTS, WIND_KEYS,
   modulationValue } from './modulation.js';
 import { createShareLink, readShareLink } from './share.js';
 import {
@@ -53,7 +54,8 @@ async function start() {
   };
   const effects = {
     depth: 1, shutter: 90, focus: 9.6, bokehShape: 'round', bloom: 0,
-    ...MATERIAL_DEFAULTS, lighting: 'winter', beveled: false, ssr: false, noise: {},
+    bloomThreshold: DEFAULT_BLOOM_THRESHOLD,
+    ...MATERIAL_DEFAULTS, lighting: 'winter', beveled: true, ssr: true, noise: {},
   };
   const noiseSources = structuredClone(NOISE_DEFAULTS);
   let activeProjectSlot = null;
@@ -916,6 +918,12 @@ async function start() {
   bloomField.input.disabled = !view.supportsBloom;
   bloomField.input.title = view.supportsBloom ? 'Adds a halo around bright particles and trails.'
     : 'Bloom requires a floating-point render target.';
+  const bloomThreshold = range($('fx'), 'Bloom threshold', ...BLOOM_THRESHOLD_BOUNDS, 0.05, effects.bloomThreshold, value => {
+    effects.bloomThreshold = value;
+    dirty = true;
+  });
+  bloomThreshold.input.disabled = !view.supportsBloom;
+  bloomThreshold.input.title = 'The brightness where Bloom starts. Raise it to limit the glow to brighter highlights.';
   const reflectionLighting = $('reflection-lighting');
   const beveledEdges = $('beveled-edges');
   const screenSpaceReflections = $('screen-space-reflections');
@@ -1364,6 +1372,7 @@ async function start() {
     [...effectFields, ...surfaceFields].forEach(field => field.sync());
     bokehShape.value = effects.bokehShape;
     bloomField.setValue(effects.bloom);
+    bloomThreshold.setValue(effects.bloomThreshold);
     reflectionLighting.value = effects.lighting;
     beveledEdges.checked = effects.beveled;
     screenSpaceReflections.checked = effects.ssr;

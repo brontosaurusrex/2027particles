@@ -4,8 +4,9 @@ import {
   emitterSettings, validateStroke,
 } from './simulation.js';
 import {
-  CHANNEL_BOUNDS, EFFECT_BOUNDS, EFFECT_NOISE_BOUNDS, EMITTER_BOUNDS, FOCAL_LENGTH_BOUNDS, FORCE_BOUNDS,
-  MATERIAL_DEFAULTS, MAX_FOCUS_DISTANCE, NOISE_DEFAULTS,
+  BLOOM_THRESHOLD_BOUNDS, CHANNEL_BOUNDS, DEFAULT_BLOOM_THRESHOLD, EFFECT_BOUNDS, EFFECT_NOISE_BOUNDS,
+  EMITTER_BOUNDS, FOCAL_LENGTH_BOUNDS, FORCE_BOUNDS,
+  MAX_FOCUS_DISTANCE, NOISE_DEFAULTS,
 } from './modulation.js';
 export { FOCAL_LENGTH_BOUNDS, MAX_FOCUS_DISTANCE };
 
@@ -170,9 +171,10 @@ export function decodeProject(contents) {
       },
     },
     effects: {
-      ...boundedSettings({ ...MATERIAL_DEFAULTS, ...effects }, EFFECT_BOUNDS, 'camera effect'),
+      ...boundedSettings({ metalness: 0.8, roughness: 0.22, ...effects }, EFFECT_BOUNDS, 'camera effect'),
       bokehShape: choice(effects.bokehShape ?? 'round', ['round', 'soft-round', 'hexagonal', 'oval'], 'bokeh shape'),
       bloom: number(effects.bloom ?? 0, 0, 2, 'bloom amount'),
+      bloomThreshold: number(effects.bloomThreshold ?? DEFAULT_BLOOM_THRESHOLD, ...BLOOM_THRESHOLD_BOUNDS, 'bloom threshold'),
       lighting: choice(effects.lighting ?? 'winter', ['winter', 'studio'], 'reflection lighting'),
       beveled: boolean(effects.beveled ?? false, 'rounded chip edges'),
       ssr: boolean(effects.ssr ?? false, 'screen-space reflections'),
