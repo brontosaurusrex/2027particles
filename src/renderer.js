@@ -102,7 +102,7 @@ class ParticleRenderer {
     this.sparks = this.createBatch(sparkleGeometry, spark);
     this.sparks.renderOrder = 1;
     this.trails = new MotionTrails();
-    this.scene.add(this.trails.mesh);
+    this.scene.add(this.trails.mesh, this.trails.beads);
 
     const colorType = this.isWebGL && !renderer.backend.extensions.has('EXT_color_buffer_float')
       ? THREE.UnsignedByteType : THREE.HalfFloatType;

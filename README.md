@@ -65,7 +65,7 @@ The 25–200 mm full-frame focal length control moves the camera along its viewi
 
 Shutter angle controls exposure as a fraction of a frame. At 90° the exposure is 5 ms at 50 fps or 10 ms at 25 fps. Export animation can create a ZIP of 1920 × 1080 PNGs with a transparent, black, or winter background. A browser with a save picker can write directly to the selected file. Otherwise the editor prepares the archive in browser storage and enables a download button.
 
-Trail length extends each emitter’s curved ribbon up to six seconds. SVG exports use editable Bézier paths for trail curves. Trail width scales ribbon thickness from 0% to 300%. Trail only hides the chips and glints. Trail length variation gives individual particles shorter and longer trails around the selected length. At 100% variation, a trail can last up to twice that length. Trail width variation sets how much the width varies between particles.
+Trail length extends each emitter’s trail up to six seconds. Set **Trail style** to **Particles** for a string of twinkling points along the particle's path. **Ribbon** is the default for existing projects. Trail width scales the ribbon thickness or particle size from 0% to 300%. Trail only hides the chips and glints. Trail length variation gives individual particles shorter and longer trails around the selected length. At 100% variation, a trail can last up to twice that length. Trail width variation sets how much the width varies between particles. SVG exports use editable Bézier paths for ribbons and circles for particle trails.
 
 The Noise panel sets the rate and detail for three smooth time-varying channels. Use Noise beside a parameter to select a channel and set its amount as a percentage of the parameter’s range. The thumb sets the base value and the readout shows the effective value. Noise follows the timeline during playback, scrubbing, and export.
 
@@ -77,6 +77,6 @@ Export animation also offers **ProRes 422 MOV** and **CineForm MOV** at 1920 × 
 
 The MOV encoder uses [FFmpeg 7.1.2](https://ffmpeg.org/releases/ffmpeg-7.1.2.tar.xz) under the [LGPL](public/video/FFmpeg-LGPL-2.1.txt). Rebuild the browser module with Emscripten 4.0.20 and `scripts/build-movie-encoder.sh`.
 
-Particle contours come from [Noto Sans Symbols 2](https://github.com/google/fonts/tree/7b6724ac7ececc713e9ba93af309f7520c9a80a3/ofl/notosanssymbols2) under the [SIL Open Font License](public/licenses/NotoSansSymbols2-OFL.txt). To regenerate them from the source TTF, run `uv run --no-project --with fonttools python scripts/extract-particle-glyphs.py NotoSansSymbols2-Regular.ttf > src/particle-glyphs.json`.
+Particle contours come from [Noto Sans Symbols 2](https://github.com/google/fonts/tree/7b6724ac7ececc713e9ba93af309f7520c9a80a3/ofl/notosanssymbols2) under the [SIL Open Font License](public/licenses/NotoSansSymbols2-OFL.txt). To regenerate them from the source TTF, run `uv run --no-project --with fonttools python scripts/extract-particle-glyphs.py NotoSansSymbols2-Regular.ttf > src/particle-glyphs.json`. The faceted 3D star is built from geometry and exports as shaded SVG faces.
 
 The HDRI environments are [Snowy Field by Andreas Mischok](https://polyhaven.com/a/snowy_field) and [Studio Small 03 by Greg Zaal](https://polyhaven.com/a/studio_small_03), distributed under CC0.

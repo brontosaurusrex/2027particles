@@ -691,6 +691,19 @@ async function start() {
       attachNoise(field, selected, key, EMITTER_BOUNDS[key], invalidateSimulation);
       if (title) field.input.title = title;
     }
+    const trailStyle = document.createElement('select');
+    trailStyle.setAttribute('aria-label', 'Trail style');
+    trailStyle.replaceChildren(new Option('Ribbon', 'ribbon'), new Option('Particles', 'particles'));
+    trailStyle.value = selected.trailStyle;
+    trailStyle.addEventListener('change', () => {
+      selected.trailStyle = trailStyle.value;
+      invalidateSimulation();
+    });
+    const trailStyleRow = document.createElement('label');
+    trailStyleRow.className = 'select-row';
+    trailStyleRow.append('Trail style', trailStyle);
+    emission.append(trailStyleRow);
+
     const trailOnly = document.createElement('input');
     trailOnly.type = 'checkbox';
     trailOnly.checked = selected.trailOnly;

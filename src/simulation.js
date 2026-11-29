@@ -61,7 +61,7 @@ export function emitterSettings(source = {}) {
     brightness = DEFAULT_BRIGHTNESS, brightnessVariation = 0,
     rotationSpeed = DEFAULT_ROTATION_SPEED, rotationVariation = DEFAULT_ROTATION_VARIATION,
     splitChance = 0, burstSizeVariation = 0, sparkleAmount = 0,
-    palette = 'original', birthScatter = 0, weldingSparks = 0, trailOnly = false,
+    palette = 'original', birthScatter = 0, weldingSparks = 0, trailOnly = false, trailStyle = 'ribbon',
     trail = TRAIL_DEFAULTS.trail, trailWidth = TRAIL_DEFAULTS.trailWidth,
     trailLengthVariation = TRAIL_DEFAULTS.trailLengthVariation, trailWidthVariation = TRAIL_DEFAULTS.trailWidthVariation,
     noise = {},
@@ -70,7 +70,7 @@ export function emitterSettings(source = {}) {
     rate, lifetime, lifetimeVariation, size, sizeVariation, speed, speedVariation, launchSpread, hueVariation,
     drawSpeed, drawDirection, smoothing, rotationSpeed, rotationVariation, splitChance, burstSizeVariation,
     brightness: [...brightness], brightnessVariation, sparkleAmount,
-    palette, birthScatter, weldingSparks, trailOnly, trail, trailWidth, trailLengthVariation, trailWidthVariation,
+    palette, birthScatter, weldingSparks, trailOnly, trailStyle, trail, trailWidth, trailLengthVariation, trailWidthVariation,
     noise: structuredClone(noise),
   };
 }

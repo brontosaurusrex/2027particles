@@ -94,6 +94,7 @@ function readEmitter(value, legacyTrails) {
     palette: choice(palette, Object.keys(PALETTES), 'emitter palette'),
     noise: assignments(emitter.noise, EMITTER_BOUNDS),
     trailOnly: boolean(emitter.trailOnly ?? false, 'trail only'),
+    trailStyle: choice(emitter.trailStyle ?? 'ribbon', ['ribbon', 'particles'], 'trail style'),
     drawDirection: choice(emitter.drawDirection ?? 'as-drawn',
       ['as-drawn', 'reverse', 'clockwise', 'counterclockwise'], 'draw direction'),
     brightness,

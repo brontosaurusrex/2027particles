@@ -55,14 +55,16 @@ function projectPolygon(points, camera) {
   return projected;
 }
 
+function chipShade(normal, objectToWorld, color, brightness) {
+  normal.transformDirection(objectToWorld);
+  const lighting = 0.53 + 0.68 * Math.max(0, normal.dot(keyLight)) + 0.31 * Math.max(0, normal.dot(rimLight));
+  return color.clone().multiplyScalar(brightness * lighting).getHexString();
+}
+
 function chipFaces(faces, halfDepth, objectToWorld, objectToView, camera, color, brightness) {
   const cameraLocal = new Vector3().setFromMatrixPosition(camera.matrixWorld)
     .applyMatrix4(objectToWorld.clone().invert());
-  const shade = normal => {
-    normal.transformDirection(objectToWorld);
-    const lighting = 0.53 + 0.68 * Math.max(0, normal.dot(keyLight)) + 0.31 * Math.max(0, normal.dot(rimLight));
-    return color.clone().multiplyScalar(brightness * lighting).getHexString();
-  };
+  const shade = normal => chipShade(normal, objectToWorld, color, brightness);
   const projectFace = points => {
     const face = projectPolygon(points.map(point => new Vector3(...point).applyMatrix4(objectToView)), camera);
     return face ? pathData(face) : '';
@@ -92,13 +94,32 @@ function chipFaces(faces, halfDepth, objectToWorld, objectToView, camera, color,
   return paths.join('');
 }
 
+function chipFacets(facets, objectToWorld, objectToView, camera, color, brightness) {
+  const cameraLocal = new Vector3().setFromMatrixPosition(camera.matrixWorld)
+    .applyMatrix4(objectToWorld.clone().invert());
+  const paths = [];
+  for (const facet of facets) {
+    const vertices = facet.map(point => new Vector3(...point));
+    const [a, b, c] = vertices;
+    const normal = b.clone().sub(a).cross(c.clone().sub(a));
+    if (normal.dot(cameraLocal.clone().sub(a)) <= 0) continue;
+    const points = vertices.map(point => point.applyMatrix4(objectToView));
+    const polygon = projectPolygon(points, camera);
+    if (!polygon) continue;
+    const fill = chipShade(normal, objectToWorld, color, brightness);
+    const z = (points[0].z + points[1].z + points[2].z) / 3;
+    paths.push({ z, svg: `<path fill="#${fill}" d="${pathData(polygon)}"/>` });
+  }
+  return paths.sort((a, b) => a.z - b.z).map(face => face.svg).join('');
+}
+
 function vectorParticles(batches, camera, glints = false) {
   const groups = [];
   const world = new Matrix4();
   const view = new Matrix4();
   const color = new Color();
   for (const batch of batches) {
-    const { outline, faces, symbol, depth } = batch.geometry.userData;
+    const { outline, faces, facets, symbol, depth } = batch.geometry.userData;
     const appearance = batch.geometry.attributes.lifetimeAppearance;
     for (let index = 0; index < batch.count; index++) {
       const opacity = appearance.getX(index);
@@ -117,7 +138,9 @@ function vectorParticles(batches, camera, glints = false) {
         contents = `<path fill="#${fill}" d="${pathData(shape)}"/>`;
       } else {
         const tinted = tintVectorColor(color, batch.geometry.attributes.paletteTint, index);
-        contents = chipFaces(faces, depth / 2, world, view, camera, rotateHue(tinted, angle), brightness);
+        const shaded = rotateHue(tinted, angle);
+        contents = facets ? chipFacets(facets, world, view, camera, shaded, brightness)
+          : chipFaces(faces, depth / 2, world, view, camera, shaded, brightness);
       }
       const shape = symbol ? ` data-shape="${symbol}"` : '';
       if (contents) groups.push({ z: view.elements[14], svg: `<g${shape} opacity="${alpha(opacity)}">${contents}</g>` });
@@ -191,11 +214,32 @@ function vectorTrails(trails, camera) {
   return { gradients: gradients.join('\n'), paths: paths.join('\n') };
 }
 
+function vectorTrailParticles(beads, camera) {
+  const paths = [];
+  const matrix = new Matrix4();
+  const point = new Vector3();
+  const { trailAppearance, paletteTint } = beads.geometry.attributes;
+  for (let index = 0; index < beads.count; index++) {
+    beads.getMatrixAt(index, matrix);
+    point.setFromMatrixPosition(matrix).applyMatrix4(camera.matrixWorldInverse);
+    if (point.z > -camera.near || point.z < -camera.far) continue;
+    const center = project(point, camera);
+    const radius = matrix.getMaxScaleOnAxis() * camera.projectionMatrix.elements[0] * WIDTH / (-2 * point.z);
+    if (radius < 0.005 || center.x + radius < 0 || center.x - radius > WIDTH ||
+        center.y + radius < 0 || center.y - radius > HEIGHT) continue;
+    const color = rotateHue(tintVectorColor(trailGold.clone(), paletteTint, index), trailAppearance.getZ(index))
+      .multiplyScalar(trailAppearance.getY(index) * 1.45).getHexString();
+    paths.push(`<circle cx="${coordinate(center.x)}" cy="${coordinate(center.y)}" r="${coordinate(radius)}" fill="#${color}" opacity="${alpha(trailAppearance.getX(index))}"/>`);
+  }
+  return paths.join('\n');
+}
+
 export function renderVectorFrame(view, simulation, frame, camera, effects, frameNumber = frame) {
   camera.updateMatrixWorld(true);
   simulation.seek(frame);
   view.updateInstances(simulation, frame * STEP, camera, effects);
   const trails = vectorTrails(view.trails, camera);
+  const trailParticles = vectorTrailParticles(view.trails.beads, camera);
   const chips = vectorParticles(view.chips, camera);
   const glints = vectorParticles([view.sparks], camera, true);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}">
@@ -205,7 +249,7 @@ export function renderVectorFrame(view, simulation, frame, camera, effects, fram
 ${trails.gradients}
 </defs>
 <g clip-path="url(#frame)">
-<g id="trails">${trails.paths}</g>
+<g id="trails">${trails.paths}${trailParticles}</g>
 <g id="chips">${chips}</g>
 <g id="glints">${glints}</g>
 </g>
