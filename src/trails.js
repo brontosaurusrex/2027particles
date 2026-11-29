@@ -8,9 +8,11 @@ import { TrailCurve, TRAIL_SEGMENT_LIMIT } from './trail-curve.js';
 
 export const TRAIL_PARTICLE_LIMIT = 32;
 const PREVIEW_SILHOUETTE_RADIUS = 2.5;
+const HEAD_SPIN_FACTOR = 3;
+const TIP_SPIN_FACTOR = 0.1;
 
 export class MotionTrails {
-  constructor(particles) {
+  constructor(particles, particleExtent) {
     const capacity = CAPACITY * (TRAIL_SEGMENT_LIMIT + 1) * 2;
     this.positions = new BufferAttribute(new Float32Array(capacity * 3), 3).setUsage(DynamicDrawUsage);
     this.appearance = new BufferAttribute(new Float32Array(capacity * 3), 3).setUsage(DynamicDrawUsage);
@@ -32,11 +34,13 @@ export class MotionTrails {
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = -1;
     this.particles = particles;
+    this.particleExtent = particleExtent;
     this.particleRotation = new Euler();
     this.particleMatrix = new Matrix4();
     this.particlePosition = new Vector3();
     this.particleScale = new Vector3();
     this.previewRotation = new Matrix4();
+    this.previewSpin = new Matrix4();
     this.cameraPosition = new Vector3();
     this.distances = new Float64Array(TRAIL_SEGMENT_LIMIT + 1);
     this.curve = new TrailCurve();
@@ -46,11 +50,12 @@ export class MotionTrails {
     this.count = 0;
   }
 
-  begin(camera, width, height, fastTrails = false) {
+  begin(camera, width, height, fastTrails = false, bounds) {
     this.count = this.vertexCount = this.ribbonCount = 0;
     for (const batch of this.particles) batch.count = 0;
     if (this.previewParticles) this.previewParticles.count = 0;
     this.fastTrails = fastTrails && Boolean(this.previewParticles);
+    this.bounds = bounds;
     if (this.fastTrails) {
       this.previewRotation.makeRotationFromQuaternion(camera.quaternion);
       camera.getWorldPosition(this.cameraPosition);
@@ -76,6 +81,11 @@ export class MotionTrails {
     const segments = curve.tessellate(particle, head, time, duration, useAnchors);
     if (!segments) return;
     const { samples, fades } = curve;
+    if (this.bounds) {
+      // Trail chips interpolate between these points. Ribbon joins can reach twice their width.
+      const extent = width * (particleTrail ? this.particleExtent : 2);
+      for (let i = 0; i <= segments; i++) this.bounds.include(samples[i], extent);
+    }
     if (particleTrail) {
       this.addParticles(particle, segments, width, opacity, brightness, angle, color, time);
       return;
@@ -123,11 +133,12 @@ export class MotionTrails {
   addParticles(particle, segments, width, opacity, brightness, angle, color, time) {
     const { particles, distances, particleRotation, particleMatrix, particlePosition, particleScale } = this;
     const { samples, fades } = this.curve;
-    const { phase, shape } = particle;
+    const { birth, phase, shape, spin } = particle;
     const tint = particleTint(particle);
     for (let i = 1; i <= segments; i++) distances[i] = distances[i - 1] + samples[i].distanceTo(samples[i - 1]);
     const length = distances[segments];
     const spacing = Math.max(width * 1.75, length / TRAIL_PARTICLE_LIMIT);
+    const headTurn = Math.hypot(...spin) * (time - birth);
     let segment = 1;
     for (let slot = 0; slot < TRAIL_PARTICLE_LIMIT; slot++) {
       const noise = Math.sin(phase * 83.1 + slot * 17.7) * 43758.5453;
@@ -142,6 +153,8 @@ export class MotionTrails {
       if (alpha < 0.001) continue;
       const flash = Math.max(0, Math.sin(time * (9 + variation * 7) + phase + slot * 2.4)) ** 5;
       const radius = width * (0.44 + 0.37 * variation) * (0.36 + 0.64 * fade);
+      const spinFactor = HEAD_SPIN_FACTOR + (TIP_SPIN_FACTOR - HEAD_SPIN_FACTOR) * distance / length;
+      const orientation = phase - slot * 2.1 + headTurn * spinFactor;
       particlePosition.lerpVectors(samples[segment - 1], samples[segment], fraction);
       const shapeIndex = (shape + slot) % particles.length;
       let batch = particles[shapeIndex];
@@ -155,9 +168,9 @@ export class MotionTrails {
         // Canvas textures flip vertically on upload. The first row is at the top of the atlas.
         batch.geometry.attributes.trailTile.setXY(batch.count, shapeIndex % atlasColumns,
           atlasRows - 1 - Math.floor(shapeIndex / atlasColumns));
-        particleMatrix.copy(this.previewRotation);
+        particleMatrix.multiplyMatrices(this.previewRotation, this.previewSpin.makeRotationZ(orientation));
       } else {
-        particleRotation.set(phase + slot * 1.7 + time, variation * Math.PI * 2 + time * 1.4, phase - slot * 2.1);
+        particleRotation.set(phase + slot * 1.7, variation * Math.PI * 2, orientation);
         particleMatrix.makeRotationFromEuler(particleRotation);
       }
       particleMatrix.scale(particleScale.setScalar(radius)).setPosition(particlePosition);

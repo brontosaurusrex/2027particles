@@ -10,6 +10,7 @@ import { EFFECT_BOUNDS, EMITTER_BOUNDS, FOCAL_LENGTH_BOUNDS, LIVE_EMITTER_KEYS, 
 import { MotionTrails, TRAIL_PARTICLE_LIMIT } from './trails.js';
 import { colorWithPalette, particleTint } from './palette-color.js';
 import { brightnessAt, DEFAULT_BRIGHTNESS } from './lifetime.js';
+import { ExposureBounds } from './exposure-bounds.js';
 
 export const WIDTH = 1920;
 export const HEIGHT = 1080;
@@ -42,6 +43,12 @@ function compositeQuad(fragment) {
   material.setValues({ depthTest: false, depthWrite: false });
   material.fragmentNode = fragment;
   return new THREE.QuadMesh(material);
+}
+
+function geometryRadius(geometry) {
+  geometry.computeBoundingSphere();
+  const { center, radius } = geometry.boundingSphere;
+  return center.length() + radius;
 }
 
 function resolveSupersampled(source) {
@@ -95,6 +102,7 @@ class ParticleRenderer {
     gold.metalnessNode = this.finish.metalness;
     gold.roughnessNode = this.finish.roughness;
     this.sharpGeometries = chipGeometries();
+    this.sharpChipRadius = Math.max(...this.sharpGeometries.map(geometryRadius));
     this.beveled = false;
     this.chips = this.sharpGeometries.map(geometry => this.createBatch(geometry, gold));
     this.chips.forEach(mesh => mesh.layers.enable(REFLECTION_LAYER));
@@ -110,6 +118,7 @@ class ParticleRenderer {
       color: 0xffd070, side: THREE.DoubleSide, transparent: true, depthWrite: false, forceSinglePass: true,
     }));
     const sparkleGeometry = new THREE.ShapeGeometry(star);
+    this.sparkleRadius = geometryRadius(sparkleGeometry);
     sparkleGeometry.userData.outline = points;
     this.sparks = this.createBatch(sparkleGeometry, spark);
     this.sparks.renderOrder = 1;
@@ -120,7 +129,7 @@ class ParticleRenderer {
       batch.renderOrder = -0.5;
       return batch;
     });
-    this.trails = new MotionTrails(trailParticles);
+    this.trails = new MotionTrails(trailParticles, this.sharpChipRadius);
     this.scene.add(this.trails.mesh);
 
     const colorType = this.isWebGL && !renderer.backend.extensions.has('EXT_color_buffer_float')
@@ -131,6 +140,7 @@ class ParticleRenderer {
     });
     this.samples = makeTarget(true);
     this.accumulation = makeTarget(false);
+    this.exposureBounds = new ExposureBounds();
     this.sky = makeTarget(false);
     this.output = makeTarget(false, THREE.UnsignedByteType);
 
@@ -259,6 +269,7 @@ class ParticleRenderer {
     if (this.beveled === beveled) return;
     if (beveled && !this.beveledGeometries) {
       this.beveledGeometries = chipGeometries(true);
+      this.beveledChipRadius = Math.max(...this.beveledGeometries.map(geometryRadius));
       this.beveledGeometries.forEach((geometry, index) => {
         const sharp = this.sharpGeometries[index];
         geometry.setAttribute('lifetimeAppearance', sharp.getAttribute('lifetimeAppearance'));
@@ -320,8 +331,9 @@ class ParticleRenderer {
     return moved;
   }
 
-  updateInstances(simulation, time, camera, effects, width = WIDTH, height = HEIGHT, fastTrails = false) {
+  updateInstances(simulation, time, camera, effects, width = WIDTH, height = HEIGHT, fastTrails = false, bounds) {
     const { object, chips, sparks, trails } = this;
+    const chipRadius = this.beveled ? this.beveledChipRadius : this.sharpChipRadius;
     for (const [key, fallback] of Object.entries(MATERIAL_DEFAULTS)) this.finish[key].value = effects[key] ?? fallback;
     const signals = simulation.simulationNoise ? simulation.noiseAt(time) : [];
     const styles = new Map();
@@ -330,7 +342,8 @@ class ParticleRenderer {
     if (fastTrails && !trails.previewParticles && simulation.emitters.some(emitter => emitter.trailStyle === 'particles')) {
       trails.previewParticles = this.createPreviewTrailBatch();
     }
-    trails.begin(camera, width, height, fastTrails);
+    bounds?.reset();
+    trails.begin(camera, width, height, fastTrails, bounds);
     simulation.sample(time, (particle, fraction, age) => {
       const { rotation, spin, death, birth } = particle;
       const lifetime = particle.lifetime ?? (death - birth);
@@ -355,7 +368,9 @@ class ParticleRenderer {
       this.spinAxis.fromArray(spin);
       const spinSpeed = this.spinAxis.length();
       if (spinSpeed > 0) object.rotateOnAxis(this.spinAxis.divideScalar(spinSpeed), spinSpeed * age);
-      object.scale.setScalar(particle.size * lifeScale);
+      const size = particle.size * lifeScale;
+      bounds?.include(object.position, size * chipRadius);
+      object.scale.setScalar(size);
       object.updateMatrix();
       const mesh = chips[particle.shape];
       const index = mesh.count++;
@@ -367,13 +382,14 @@ class ParticleRenderer {
 
       const pulse = particle.glint ? Math.sin(particle.phase + age * particle.flashRate) : 0;
       if (pulse > 0.79) {
-        const size = particle.size * particle.glintSizeScale * lifeScale * (pulse - 0.70) * 7;
+        const glintSize = particle.size * particle.glintSizeScale * lifeScale * (pulse - 0.70) * 7;
         object.position.applyMatrix4(camera.matrixWorldInverse);
         object.position.z += particle.size * 0.76;
         object.position.applyMatrix4(camera.matrixWorld);
         object.quaternion.copy(camera.quaternion);
         object.rotateZ(particle.phase * 0.35);
-        object.scale.setScalar(size);
+        bounds?.include(object.position, glintSize * this.sparkleRadius);
+        object.scale.setScalar(glintSize);
         object.updateMatrix();
         const sparkle = sparks.count++;
         sparks.setMatrixAt(sparkle, object.matrix);
@@ -435,6 +451,7 @@ class ParticleRenderer {
     const reflectionPass = settings.ssr && this.supportsSSR
       ? (this.reflectionPass ??= this.createReflectionPass()) : null;
     const count = settings.depth || settings.shutter ? sampleCount : 1;
+    const bounds = exporting && count > 1 && !reflectionPass ? this.exposureBounds : null;
     const focus = Math.max(camera.near * 2, settings.focus);
     const aperture = focus * settings.depth * 0.007;
     const exposure = settings.shutter / (360 * frameRate);
@@ -469,6 +486,7 @@ class ParticleRenderer {
       renderer.clear();
       this.skyKey = 'empty';
     }
+    accumulation.scissorTest = false;
     renderer.setRenderTarget(accumulation);
     renderer.clear();
     this.weight.value = 1 / count;
@@ -479,7 +497,8 @@ class ParticleRenderer {
       if (exposure > STEP) simulation.seek(Math.max(1, Math.ceil(time / STEP)));
       const radius = count === 1 ? 0 : Math.sqrt(((index * (count - 1)) % count + 0.5) / count);
       const sampled = this.setLensSample(camera, focus, aperture, radius, index * GOLDEN_ANGLE);
-      this.updateInstances(simulation, time, sampled, settings, width, height, !exporting && fastTrails);
+      this.updateInstances(simulation, time, sampled, settings, width, height, !exporting && fastTrails, bounds);
+      if (bounds && !bounds.restrict(accumulation, sampled)) continue;
       const reflections = reflectionPass && this.finish.metalness.value > 0 && this.chips.some(mesh => mesh.count)
         ? reflectionPass : null;
       renderer.autoClear = true;
@@ -491,6 +510,7 @@ class ParticleRenderer {
       (reflections?.exposure ?? this.exposurePass).render(renderer);
     }
 
+    accumulation.scissorTest = false;
     renderer.autoClear = true;
     renderer.setRenderTarget(exporting ? output : null);
     this.backdropMode.value = black ? 3 : showBackdrop ? 2 : Number(!exporting);

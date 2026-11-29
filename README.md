@@ -42,6 +42,7 @@ Sparkle amount controls how many particles and burst sparks can briefly flash wi
 Every emitter uses a mix of ♥ hearts, ★ stars, ❄ snowflakes, ● solid circles, ✦ sparkles, ✿ flowers, ⚡ lightning bolts, ◆ diamonds, ▲ triangles, and ⏾ crescents. Solid circles appear twice as often as each other shape.
 
 Rotation speed sets the tumble rate in degrees per second. Rotation variation spreads that rate above and below the selected speed. Set speed to 0°/s to hold each particle's starting orientation.
+Particle trails take their rotation speed from the head particle. The rate falls from 3× at the head to 0.1× at the trail tip.
 
 Lifetime variation gives particles a spread around the selected Lifetime. At 0%, particles have the same starting lifetime. The 28% default preserves the original spread.
 
@@ -64,6 +65,7 @@ When depth of field is enabled, export dialogs let you match the sample count of
 For PNG sequences and MOV, set **Render scale** to **150% (supersampled)** to render at 2880 × 1620 and downsample to 1920 × 1080. This can smooth fine edges on moving particles and trails at the cost of longer exports. The default is 100%.
 
 Animation exports render one frame ahead while the previous frame is encoded and written. The completion message shows the export time in seconds.
+The blur accumulation pass can skip empty parts of the frame during export when screen-space reflections are off.
 
 Increase Air drag under Forces to slow particles throughout their flight and keep wind and turbulence from carrying them as far.
 
