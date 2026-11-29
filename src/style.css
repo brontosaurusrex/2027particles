@@ -31,6 +31,8 @@ input[type=range], input[type=checkbox], progress { accent-color: var(--gold); }
 .export-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-inline-start: auto; }
 .project-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 .reference-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.shockwave-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+#shockwave-center { display: block; margin: 6px 0; color: var(--muted); font-size: .88rem; }
 #reference-status { color: var(--muted); overflow-wrap: anywhere; margin: 6px 0; font-size: .88rem; }
 #project-status { color: var(--muted); font-size: .88rem; }
 #backend, .ticks, .time span { color: var(--muted); }

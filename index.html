@@ -105,7 +105,20 @@
       </details>
       <details open>
         <summary>Forces</summary>
-        <div class="section-body" id="forces"></div>
+        <div class="section-body">
+          <div id="forces"></div>
+          <details class="transform">
+            <summary>Shockwave</summary>
+            <div id="shockwave">
+              <label class="check"><input id="shockwave-enabled" type="checkbox"> Enable shockwave</label>
+              <div class="shockwave-actions">
+                <button type="button" data-mode="shockwave" aria-pressed="false" title="Place the center on the current drawing plane">Place center</button>
+                <button id="shockwave-playhead" type="button">Use playhead time</button>
+              </div>
+              <output id="shockwave-center"></output>
+            </div>
+          </details>
+        </div>
       </details>
       <details open>
         <summary>Camera</summary>

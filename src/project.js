@@ -1,6 +1,6 @@
 import { DEFAULT_BRIGHTNESS } from './lifetime.js';
 import {
-  EMITTER_LIMIT, FPS, FRAME_COUNT, MAX_DURATION_FRAMES, PALETTES, TRAIL_DEFAULTS,
+  EMITTER_LIMIT, FPS, FRAME_COUNT, MAX_DURATION_FRAMES, PALETTES, SHOCKWAVE_BOUNDS, SHOCKWAVE_DEFAULTS, TRAIL_DEFAULTS,
   emitterSettings, validateStroke,
 } from './simulation.js';
 import {
@@ -143,6 +143,7 @@ export function decodeProject(contents) {
   const nextEmitterId = integer(project.nextEmitterId, Math.max(0, ...ids) + 1, Number.MAX_SAFE_INTEGER, 'next emitter ID');
 
   const forces = object(project.forces, 'forces');
+  const shockwave = object(forces.shockwave ?? SHOCKWAVE_DEFAULTS, 'shockwave');
   const camera = object(project.camera, 'camera');
   const editor = object(project.editor, 'editor');
   const playback = object(project.playback, 'playback');
@@ -159,6 +160,11 @@ export function decodeProject(contents) {
       wind: vector(forces.wind, 3, -8, 8, 'wind'),
       seed: integer(forces.seed, 0, 4294967295, 'seed'),
       noise: assignments(forces.noise, FORCE_BOUNDS),
+      shockwave: {
+        ...boundedSettings(shockwave, SHOCKWAVE_BOUNDS, 'shockwave'),
+        enabled: boolean(shockwave.enabled, 'shockwave enabled'),
+        center: vector(shockwave.center, 3, -36, 36, 'shockwave center'),
+      },
     },
     effects: {
       ...boundedSettings({ ...MATERIAL_DEFAULTS, ...effects }, EFFECT_BOUNDS, 'camera effect'),

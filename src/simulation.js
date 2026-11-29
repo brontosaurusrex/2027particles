@@ -12,6 +12,8 @@ export const CAPACITY = 2400;
 export const EMITTER_LIMIT = 32;
 export const TRAIL_HISTORY = Math.ceil(2 * MAX_TRAIL_MS / (1000 * STEP)) + 1;
 export const TRAIL_DEFAULTS = { trail: 110, trailWidth: 100, trailLengthVariation: 0, trailWidthVariation: 0 };
+export const SHOCKWAVE_DEFAULTS = { enabled: false, center: [0, 0, 0], time: 1, speed: 8, kick: 5 };
+export const SHOCKWAVE_BOUNDS = { time: [0, MAX_DURATION_FRAMES / FPS], speed: [0.5, 40], kick: [0, 20] };
 export const PALETTES = {
   original: { label: 'Original', tints: [[0, 0, 0]] },
   silver: {
@@ -266,6 +268,44 @@ function particleHistory(position) {
   };
 }
 
+function crossShockwave(particle, wave, start, duration) {
+  const { position, velocity } = particle;
+  const delay = Math.max(0, wave.time - start);
+  const radius = Math.max(0, start - wave.time) * wave.speed;
+  const x = position.x + velocity.x * delay - wave.center[0];
+  const y = position.y + velocity.y * delay - wave.center[1];
+  const z = position.z + velocity.z * delay - wave.center[2];
+  const c = x * x + y * y + z * z - radius * radius;
+  if (c < 0) {
+    // A particle born behind the front cannot receive the wave retroactively.
+    particle.shockwavePassed = true;
+    return false;
+  }
+
+  // Solve for the first contact between the moving particle and expanding sphere.
+  const a = velocity.lengthSq() - wave.speed ** 2;
+  const b = x * velocity.x + y * velocity.y + z * velocity.z - radius * wave.speed;
+  const discriminant = b * b - a * c;
+  if (discriminant < 0) return false;
+  const divisor = Math.sqrt(discriminant) - b;
+  const contact = c === 0 ? 0 : divisor > 0 ? c / divisor : Infinity;
+  const hit = delay + contact;
+  if (hit > duration) return false;
+
+  particle.shockwavePassed = true;
+  position.addScaledVector(velocity, hit);
+  const direction = new Vector3(position.x - wave.center[0], position.y - wave.center[1], position.z - wave.center[2]);
+  if (direction.lengthSq() < 1e-12) {
+    // At the center, derive a direction from the particle's seeded phase.
+    const pole = Math.sin(particle.phase * 3.1);
+    const radius = Math.sqrt(1 - pole * pole);
+    direction.set(radius * Math.cos(particle.phase), radius * Math.sin(particle.phase), pole);
+  }
+  velocity.addScaledVector(direction.normalize(), wave.kick);
+  position.addScaledVector(velocity, duration - hit);
+  return true;
+}
+
 export class Simulation {
   constructor(settings, emitters, particleShapes, visibleEmitterIds = null, sources = []) {
     this.settings = settings;
@@ -378,6 +418,8 @@ export class Simulation {
       ['gravity', 'turbulence', 'drag']);
     const forceWind = this.settings.noise ? WIND_KEYS.map((key, axis) =>
       modulationValue(wind[axis], this.settings.noise[key], FORCE_BOUNDS[key], signals)) : wind;
+    const wave = this.settings.shockwave;
+    const waveActive = wave?.enabled && wave.kick > 0 && wave.time <= end;
     const random = this.random;
     this.particles = this.particles.filter(particle => particle.death > start);
 
@@ -525,7 +567,9 @@ export class Simulation {
       velocity.x += (forceWind[0] + turbulence * Math.sin(position.y * 1.4 + start * 2.5 + phase)) * forceTime;
       velocity.y += (forceWind[1] - gravity + turbulence * Math.sin(position.z * 1.8 - start * 1.8 + phase * 2)) * forceTime;
       velocity.z += (forceWind[2] + turbulence * Math.sin(position.x * 1.7 + start * 1.9 - phase)) * forceTime;
-      position.addScaledVector(velocity, duration);
+      const kicked = waveActive && !particle.shockwavePassed && wave.time <= sampleTime + duration &&
+        crossShockwave(particle, wave, sampleTime, duration);
+      if (!kicked) position.addScaledVector(velocity, duration);
       if (canBurst) {
         particle.lifetime = particle.death - birth;
         particle.death = particle.burstAt;

@@ -3,7 +3,8 @@ import * as THREE from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createRenderer, WIDTH, HEIGHT } from './renderer.js';
 import {
-  EMITTER_LIMIT, FRAME_COUNT, FPS, MAX_DURATION_FRAMES, MAX_TRAIL_MS, MIN_CHIP_SIZE, PALETTES, STEP, Simulation,
+  EMITTER_LIMIT, FRAME_COUNT, FPS, MAX_DURATION_FRAMES, MAX_TRAIL_MS, MIN_CHIP_SIZE, PALETTES,
+  SHOCKWAVE_BOUNDS, SHOCKWAVE_DEFAULTS, STEP, Simulation,
   createEmitter, curvePoints, emitterRotation, emitterSettings, frameAtRate, frameCountAtRate, outlineDirection,
   polygonFaces, positionOnStroke, primitivePoints, simulationFrameAtRate, strokeDuration, strokePath, validateStroke,
 } from './simulation.js';
@@ -31,6 +32,7 @@ const hints = {
   line: 'Drag on the grid to draw an open line.',
   outline: 'Drag on the grid. The last point joins the first.',
   area: 'Drag around a region to fill it with births.',
+  shockwave: 'Click the drawing plane to place the shockwave center. Esc cancels.',
 };
 const planeAngles = { xy: [0, 0, 0], xz: [-90, 0, 0], yz: [0, 90, 0] };
 const MAX_CURVE_ANCHORS = 24;
@@ -43,7 +45,10 @@ async function start() {
   camera.filmGauge = 36;
   const orbit = new OrbitControls(camera, renderer.domElement);
 
-  const forces = { gravity: 2.2, wind: [0.35, 0, -0.20], turbulence: 0.90, drag: 1.5, seed: 2027, noise: {} };
+  const forces = {
+    gravity: 2.2, wind: [0.35, 0, -0.20], turbulence: 0.90, drag: 1.5, seed: 2027, noise: {},
+    shockwave: structuredClone(SHOCKWAVE_DEFAULTS),
+  };
   const effects = {
     depth: 1, shutter: 90, focus: 9.6, bokehShape: 'round', bloom: 0,
     ...MATERIAL_DEFAULTS, lighting: 'winter', beveled: false, ssr: false, noise: {},
@@ -98,6 +103,13 @@ async function start() {
   guides.add(workPlane);
   const outlines = new THREE.Group();
   guides.add(outlines);
+  const shockwaveMarker = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(-.28, 0, 0), new THREE.Vector3(.28, 0, 0),
+    new THREE.Vector3(0, -.28, 0), new THREE.Vector3(0, .28, 0),
+    new THREE.Vector3(0, 0, -.28), new THREE.Vector3(0, 0, .28),
+  ]), new THREE.LineBasicMaterial({ color: 0x87d8be, depthTest: false }));
+  shockwaveMarker.visible = false;
+  guides.add(shockwaveMarker);
   const animatedOutlines = [];
   const plane = new THREE.Plane();
   const ray = new THREE.Raycaster();
@@ -283,9 +295,10 @@ async function start() {
     const wasMoving = mode === 'move';
     mode = value;
     const moving = mode === 'move';
-    const drawing = mode !== 'orbit' && !moving;
+    const placing = mode === 'shockwave';
+    const drawing = mode !== 'orbit' && !moving && !placing;
     orbit.enabled = previewFullscreen || mode === 'orbit';
-    workPlane.visible = drawing;
+    workPlane.visible = drawing || placing;
     outlines.visible = drawing || moving;
     if (moving || wasMoving) updateGuides();
     drawingShape.disabled = !drawing;
@@ -293,7 +306,7 @@ async function start() {
       drawingShape.querySelector(`[value=${primitive}]`).disabled = mode === 'line';
     }
     if (drawingShape.selectedOptions[0]?.disabled) drawingShape.value = 'freehand';
-    stage.dataset.draw = String(drawing);
+    stage.dataset.draw = String(drawing || placing);
     stage.dataset.move = String(moving);
     document.querySelectorAll('[data-mode]').forEach(button =>
       button.setAttribute('aria-pressed', String(button.dataset.mode === mode)));
@@ -406,7 +419,7 @@ async function start() {
       startEmitterDrag(event);
       return;
     }
-    if (emitters.length >= EMITTER_LIMIT) {
+    if (mode !== 'shockwave' && emitters.length >= EMITTER_LIMIT) {
       $('hint').textContent = `Delete an emitter before adding another. Maximum ${EMITTER_LIMIT}.`;
       return;
     }
@@ -420,6 +433,14 @@ async function start() {
     }
     event.preventDefault();
     pause();
+    if (mode === 'shockwave') {
+      forces.shockwave.center = workPlane.localToWorld(new THREE.Vector3(...first, 0)).toArray();
+      forces.shockwave.enabled = true;
+      syncShockwave();
+      setMode('orbit');
+      invalidateSimulation();
+      return;
+    }
     if (!stroke) {
       showDrawingHint();
       const rotation = workPlane.rotation.toArray().slice(0, 3).map(THREE.MathUtils.radToDeg);
@@ -833,6 +854,34 @@ async function start() {
     invalidateSimulation();
   });
 
+  const shockwave = forces.shockwave;
+  const shockwaveEnabled = $('shockwave-enabled');
+  const [shockwaveTime, ...shockwaveStrengths] = settingsRanges($('shockwave'), shockwave, [
+    ['time', 'Fire time', ...SHOCKWAVE_BOUNDS.time, 0.02, ' s'],
+    ['speed', 'Expansion speed', ...SHOCKWAVE_BOUNDS.speed, 0.1, ' u/s'],
+    ['kick', 'Kick', ...SHOCKWAVE_BOUNDS.kick, 0.1, ' u/s'],
+  ], invalidateSimulation);
+  function syncShockwaveTime() {
+    shockwaveTime.input.max = Math.max(durationFrames / FPS, shockwave.time, SHOCKWAVE_DEFAULTS.time);
+    shockwaveTime.sync();
+  }
+  function syncShockwave() {
+    shockwaveEnabled.checked = shockwave.enabled;
+    shockwaveMarker.position.set(...shockwave.center);
+    $('shockwave-center').value = `Center (${shockwave.center.map(value => value.toFixed(2)).join(', ')})`;
+  }
+  syncShockwave();
+  syncShockwaveTime();
+  shockwaveEnabled.addEventListener('change', () => {
+    shockwave.enabled = shockwaveEnabled.checked;
+    invalidateSimulation();
+  });
+  $('shockwave-playhead').addEventListener('click', () => {
+    shockwave.time = (frame - 1) / activeRate;
+    syncShockwaveTime();
+    invalidateSimulation();
+  });
+
   const cameraPanel = $('camera');
   const focalLengthInput = range(cameraPanel, 'Focal length', ...FOCAL_LENGTH_BOUNDS, 1, focalLength, value => {
     setLens(value, true);
@@ -997,6 +1046,11 @@ async function start() {
       document.exitFullscreen().catch(() => {});
       return;
     }
+    if (event.key === 'Escape' && mode === 'shockwave' && !document.querySelector('dialog[open]')) {
+      event.preventDefault();
+      setMode('orbit');
+      return;
+    }
     if (stroke?.primitive === 'curve' && event.target === canvas) {
       if (event.key === 'Enter') {
         event.preventDefault();
@@ -1073,6 +1127,7 @@ async function start() {
   function syncTimeline() {
     frameCount = frameCountAtRate(durationFrames, activeRate);
     syncShutterReadout();
+    syncShockwaveTime();
     timeline.max = frameCount;
     timelineLength.textContent = frameCount;
     $('timeline-rate').textContent = `${activeRate} fps`;
@@ -1128,7 +1183,8 @@ async function start() {
     const width = Math.max(128, Math.round(Math.min(stage.clientWidth * pixelRatio, maxWidth) * scale));
     const height = Math.round(width * HEIGHT / WIDTH);
     dirty = false;
-    const showGuides = mode !== 'orbit' && !previewFullscreen;
+    shockwaveMarker.visible = shockwave.enabled && !playing;
+    const showGuides = (mode !== 'orbit' || shockwaveMarker.visible) && !previewFullscreen;
 
     view.draw(simulation, simulationFrame, camera, effects, width, height, {
       exporting: false, sampleCount: previewSamples, backdrop: showHdri ? 'active' : undefined, black, frameRate: rate,
@@ -1218,7 +1274,7 @@ async function start() {
         position: camera.position.toArray(), target: orbit.target.toArray(), focalLength, winter: showHdri, black,
       },
       editor: {
-        mode, plane: drawingPlane.value, planeOffset: Number(planeOffset.value),
+        mode: mode === 'shockwave' ? 'orbit' : mode, plane: drawingPlane.value, planeOffset: Number(planeOffset.value),
         drawingShape: drawingShape.value,
         previewQuality: previewQuality.value, frameRate: activeRate,
       },
@@ -1278,9 +1334,12 @@ async function start() {
 
   function restoreProject(project, slot = null) {
     activeProjectSlot = slot;
-    const { wind, ...savedForces } = project.forces;
+    const { wind, shockwave: savedShockwave, ...savedForces } = project.forces;
     Object.assign(forces, savedForces);
     forces.wind.splice(0, 3, ...wind);
+    Object.assign(shockwave, savedShockwave);
+    syncShockwave();
+    shockwaveStrengths.forEach(field => field.sync());
     Object.assign(effects, project.effects);
     project.noiseSources.forEach((source, index) => {
       Object.assign(noiseSources[index], source);

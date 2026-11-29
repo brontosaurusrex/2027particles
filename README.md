@@ -73,6 +73,8 @@ Rendered exports get a shared, per-browser number such as `2027particles_001.zip
 
 Increase Air drag under Forces to slow particles throughout their flight and keep wind and turbulence from carrying them as far.
 
+Under Forces → Shockwave, use Place center and click the current drawing plane to position and enable the wave. Set Fire time in seconds or copy the current playhead time, then adjust Expansion speed and Kick. The expanding sphere pushes each particle outward once as it passes, including sparks born by a split. The center marker is visible in the paused editor. The settings are saved with the project, and older projects open with the shockwave disabled.
+
 The 25–200 mm full-frame focal length control moves the camera along its viewing axis to keep the orbit target at the same apparent size. Focus distance sets the sharp plane independently of the camera position. Depth of field softens particles away from that plane.
 
 Shutter angle controls exposure as a fraction of a frame. At 90° the exposure is 5 ms at 50 fps or 10 ms at 25 fps. Export animation can create a ZIP of 1920 × 1080 PNGs with a transparent, black, or winter background. A browser with a save picker can write directly to the selected file. Otherwise the editor starts the download when the archive is ready and keeps **Download ZIP** available as a fallback.
