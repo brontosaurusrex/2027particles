@@ -73,6 +73,8 @@ Rendered exports get a shared, per-browser number such as `2027particles_001.zip
 
 Increase Air drag under Forces to slow particles throughout their flight and keep wind and turbulence from carrying them as far.
 
+Attract / repel acts on the nearest point of the selected emitter’s whole shape. Positive values pull particles toward it, negative values push them away, and zero switches the force off. Inside a filled area, particles are pulled toward or pushed away from its plane. The selected emitter can drive the force even while muted. 3D flow noise adds a smooth force that changes across space and time. Both controls default to zero and save with the project.
+
 Under Forces → Shockwave, use Place center and click the current drawing plane to position and enable the wave. Set Fire time in seconds or copy the current playhead time, then adjust Expansion speed and Kick. The expanding sphere pushes each particle outward once as it passes, including sparks born by a split. The center marker is visible in the paused editor. The settings are saved with the project, and older projects open with the shockwave disabled.
 
 The 25–200 mm full-frame focal length control moves the camera along its viewing axis to keep the orbit target at the same apparent size. Focus distance sets the sharp plane independently of the camera position. Depth of field softens particles away from that plane.

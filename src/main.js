@@ -46,7 +46,7 @@ async function start() {
   const orbit = new OrbitControls(camera, renderer.domElement);
 
   const forces = {
-    gravity: 2.2, wind: [0.35, 0, -0.20], turbulence: 0.90, drag: 1.5, seed: 2027, noise: {},
+    gravity: 2.2, wind: [0.35, 0, -0.20], turbulence: 0.90, drag: 1.5, attraction: 0, flowNoise: 0, seed: 2027, noise: {},
     shockwave: structuredClone(SHOCKWAVE_DEFAULTS),
   };
   const effects = {
@@ -65,7 +65,7 @@ async function start() {
   let nextId = 2;
   let selected = demo;
   let soloEmitterId = null;
-  let simulation = new Simulation(forces, emitters, view.particleShapes, visibleEmitterIds(), noiseSources);
+  let simulation = new Simulation(forces, emitters, view.particleShapes, visibleEmitterIds(), noiseSources, selected?.id);
   let playing = true;
   let playStart = performance.now();
   let playFrame = 1;
@@ -152,7 +152,7 @@ async function start() {
   }
 
   function invalidateSimulation() {
-    simulation = new Simulation(forces, emitters, view.particleShapes, visibleEmitterIds(), noiseSources);
+    simulation = new Simulation(forces, emitters, view.particleShapes, visibleEmitterIds(), noiseSources, selected?.id);
     dirty = true;
   }
 
@@ -802,6 +802,7 @@ async function start() {
     selected = emitters.find(emitter => emitter.id === Number(event.target.value));
     updateInspector();
     updateGuides();
+    if (forces.attraction || forces.noise.attraction?.amount) invalidateSimulation();
   });
   function updateEmitterVisibility() {
     simulation.visibleEmitterIds = visibleEmitterIds();
@@ -843,12 +844,17 @@ async function start() {
       [index, `Wind ${axis}`, -8, 8, 0.05]), invalidateSimulation),
     ...settingsRanges(forcePanel, forces, [
       ['turbulence', 'Turbulence', 0, 10, 0.05], ['drag', 'Air drag', 0, 8, 0.1, ' /s'],
+      ['attraction', 'Attract / repel', ...FORCE_BOUNDS.attraction, 0.1],
+      ['flowNoise', '3D flow noise', ...FORCE_BOUNDS.flowNoise, 0.1],
     ], invalidateSimulation),
   ];
   for (const field of forceFields) {
     const key = typeof field.key === 'number' ? WIND_KEYS[field.key] : field.key;
     attachNoise(field, forces, key, FORCE_BOUNDS[key], invalidateSimulation);
   }
+  forceFields.find(field => field.key === 'attraction').input.title =
+    'Uses the selected emitter’s whole shape. Positive attracts, negative repels, and zero turns the force off.';
+  forceFields.find(field => field.key === 'flowNoise').input.title = 'A smooth 3D force that varies across space and time.';
   const seedField = numberField(forcePanel, 'Seed', 0, 4294967295, 1, forces.seed, value => {
     forces.seed = Math.round(value);
     invalidateSimulation();
@@ -1450,6 +1456,7 @@ async function start() {
       dofSamples: chosenDofSamples(printSampling),
       forces: structuredClone(forces),
       emitters: structuredClone(emitters),
+      selectedEmitterId: selected?.id,
       visibleEmitterIds: visibleEmitterIds(),
     };
     const baseName = `${frameExportName(frameNumber, snapshot.visibleEmitterIds)}_print.png`;
@@ -1533,6 +1540,7 @@ async function start() {
         dofSamples: chosenDofSamples(sequenceSampling),
         forces: structuredClone(forces),
         emitters: structuredClone(emitters),
+        selectedEmitterId: selected?.id,
         visibleEmitterIds: visibleEmitterIds(),
         winter: $('export-background').value === 'winter',
         black: $('export-background').value === 'black',

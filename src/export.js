@@ -50,7 +50,8 @@ function exportSampling(snapshot) {
 }
 
 export async function renderPrintFrame(view, snapshot, signal, onProgress) {
-  const simulation = new Simulation(snapshot.forces, snapshot.emitters, view.particleShapes, snapshot.visibleEmitterIds, snapshot.noiseSources);
+  const simulation = new Simulation(snapshot.forces, snapshot.emitters, view.particleShapes, snapshot.visibleEmitterIds,
+    snapshot.noiseSources, snapshot.selectedEmitterId);
   const camera = snapshot.camera.clone();
   const canvas = new OffscreenCanvas(PRINT_WIDTH, PRINT_HEIGHT);
   const context = canvas.getContext('2d');
@@ -152,7 +153,8 @@ export async function discardDestination(destination) {
 }
 
 export async function renderFrames(view, snapshot, signal, receive, onProgress) {
-  const simulation = new Simulation(snapshot.forces, snapshot.emitters, view.particleShapes, snapshot.visibleEmitterIds, snapshot.noiseSources);
+  const simulation = new Simulation(snapshot.forces, snapshot.emitters, view.particleShapes, snapshot.visibleEmitterIds,
+    snapshot.noiseSources, snapshot.selectedEmitterId);
   const { frameCount, frameRate } = snapshot;
   const sampling = exportSampling(snapshot);
   const supersampled = snapshot.renderScale === 150;

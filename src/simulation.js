@@ -1,4 +1,5 @@
 import { CatmullRomCurve3, Euler, MathUtils, Quaternion, ShapeUtils, Vector2, Vector3 } from 'three/webgpu';
+import { SimplexNoise } from 'three/addons/math/SimplexNoise.js';
 import { DEFAULT_BRIGHTNESS } from './lifetime.js';
 import { EMITTER_BOUNDS, FORCE_BOUNDS, MIN_CHIP_SIZE, MAX_TRAIL_MS, WIND_KEYS,
   modulateSettings, modulationValue, noiseValues } from './modulation.js';
@@ -306,8 +307,92 @@ function crossShockwave(particle, wave, start, duration) {
   return true;
 }
 
+function fieldTree(blocks) {
+  if (blocks.length === 1) return blocks[0];
+  const minX = Math.min(...blocks.map(block => block.minX));
+  const minY = Math.min(...blocks.map(block => block.minY));
+  const maxX = Math.max(...blocks.map(block => block.maxX));
+  const maxY = Math.max(...blocks.map(block => block.maxY));
+  const axis = maxX - minX >= maxY - minY ? 'x' : 'y';
+  const midpoint = axis === 'x' ? block => (block.minX + block.maxX) / 2 : block => (block.minY + block.maxY) / 2;
+  blocks.sort((a, b) => midpoint(a) - midpoint(b));
+  const middle = Math.floor(blocks.length / 2);
+  return {
+    minX, minY, maxX, maxY, axis, split: midpoint(blocks[middle]),
+    left: fieldTree(blocks.slice(0, middle)), right: fieldTree(blocks.slice(middle)),
+  };
+}
+
+function emitterField(emitter) {
+  const origin = new Vector3(...emitter.position);
+  const rotation = emitterRotation(emitter);
+  const inverse = rotation.clone().invert();
+  const local = new Vector3();
+  const filled = emitter.kind === 'area';
+  const { vertices } = strokePath(emitter);
+  const blocks = [];
+  // Bounding boxes skip distant groups of edges on long, smoothed paths.
+  for (let start = 0; start < vertices.length - 1; start += 16) {
+    const block = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity, edges: [] };
+    const end = Math.min(start + 16, vertices.length - 1);
+    for (let index = start; index <= end; index++) {
+      const [x, y] = vertices[index];
+      block.minX = Math.min(block.minX, x);
+      block.minY = Math.min(block.minY, y);
+      block.maxX = Math.max(block.maxX, x);
+      block.maxY = Math.max(block.maxY, y);
+      if (index === end) break;
+      const [nx, ny] = vertices[index + 1];
+      const dx = nx - x, dy = ny - y;
+      block.edges.push({ x, y, dx, dy, inverseLength: 1 / (dx * dx + dy * dy || 1) });
+    }
+    blocks.push(block);
+  }
+  const tree = fieldTree(blocks);
+  const stack = [];
+
+  return (position, velocity, impulse) => {
+    local.copy(position).sub(origin).applyQuaternion(inverse);
+    const { x, y, z } = local;
+    let nearestSquared = Infinity, nearestX = x, nearestY = y;
+    let inside = false;
+    stack.push(tree);
+    while (stack.length) {
+      const node = stack.pop();
+      const { minX, minY, maxX, maxY, edges } = node;
+      const crossesRay = filled && y >= minY && y < maxY && x < maxX;
+      const gapX = Math.max(minX - x, x - maxX, 0);
+      const gapY = Math.max(minY - y, y - maxY, 0);
+      if (!crossesRay && gapX * gapX + gapY * gapY >= nearestSquared) continue;
+      if (!edges) {
+        // Visit the nearer half first to get an early distance bound.
+        if (local[node.axis] < node.split) stack.push(node.right, node.left);
+        else stack.push(node.left, node.right);
+        continue;
+      }
+      for (const edge of edges) {
+        const dx = x - edge.x, dy = y - edge.y;
+        if (crossesRay && (dy < 0) !== (dy < edge.dy) && dx < dy * edge.dx / edge.dy) inside = !inside;
+        const along = MathUtils.clamp((dx * edge.dx + dy * edge.dy) * edge.inverseLength, 0, 1);
+        const deltaX = along * edge.dx - dx, deltaY = along * edge.dy - dy;
+        const distanceSquared = deltaX * deltaX + deltaY * deltaY;
+        if (distanceSquared < nearestSquared) {
+          nearestSquared = distanceSquared;
+          nearestX = deltaX;
+          nearestY = deltaY;
+        }
+      }
+    }
+    const distanceSquared = (inside ? 0 : nearestSquared) + z * z;
+    // Soften the force near the surface and reduce its strength with distance.
+    const strength = impulse / (Math.sqrt(distanceSquared + 0.25) * (1 + distanceSquared / 16));
+    local.set(inside ? 0 : nearestX, inside ? 0 : nearestY, -z).applyQuaternion(rotation);
+    velocity.addScaledVector(local, strength);
+  };
+}
+
 export class Simulation {
-  constructor(settings, emitters, particleShapes, visibleEmitterIds = null, sources = []) {
+  constructor(settings, emitters, particleShapes, visibleEmitterIds = null, sources = [], selectedEmitterId = null) {
     this.settings = settings;
     this.noiseSources = sources;
     this.simulationNoise = Object.keys(settings.noise ?? {}).length || emitters.some(emitter => Object.keys(emitter.noise ?? {}).length);
@@ -315,6 +400,11 @@ export class Simulation {
     this.shapeChoices = particleShapes.map((_, index) => index);
     this.circleShape = Math.max(0, particleShapes.indexOf('circle'));
     this.visibleEmitterIds = visibleEmitterIds;
+    const fieldEmitter = (settings.attraction || settings.noise?.attraction?.amount) &&
+      emitters.find(emitter => emitter.id === selectedEmitterId);
+    this.emitterField = fieldEmitter ? emitterField(fieldEmitter) : null;
+    this.flowNoise = (settings.flowNoise || settings.noise?.flowNoise?.amount)
+      ? new SimplexNoise({ random: randomSource(settings.seed ^ 0xec4d2da7) }) : null;
     this.reset();
   }
 
@@ -414,8 +504,8 @@ export class Simulation {
     const start = this.frame * STEP;
     const end = ++this.frame * STEP;
     const signals = this.simulationNoise ? this.noiseAt(start) : [];
-    const { gravity, wind, turbulence, drag = 0 } = modulateSettings(this.settings, FORCE_BOUNDS, signals,
-      ['gravity', 'turbulence', 'drag']);
+    const { gravity, wind, turbulence, drag = 0, attraction = 0, flowNoise = 0 } = modulateSettings(this.settings, FORCE_BOUNDS, signals,
+      ['gravity', 'turbulence', 'drag', 'attraction', 'flowNoise']);
     const forceWind = this.settings.noise ? WIND_KEYS.map((key, axis) =>
       modulationValue(wind[axis], this.settings.noise[key], FORCE_BOUNDS[key], signals)) : wind;
     const wave = this.settings.shockwave;
@@ -567,6 +657,14 @@ export class Simulation {
       velocity.x += (forceWind[0] + turbulence * Math.sin(position.y * 1.4 + start * 2.5 + phase)) * forceTime;
       velocity.y += (forceWind[1] - gravity + turbulence * Math.sin(position.z * 1.8 - start * 1.8 + phase * 2)) * forceTime;
       velocity.z += (forceWind[2] + turbulence * Math.sin(position.x * 1.7 + start * 1.9 - phase)) * forceTime;
+      if (attraction) this.emitterField?.(position, velocity, attraction * forceTime);
+      if (flowNoise && this.flowNoise) {
+        const x = position.x * 0.55, y = position.y * 0.55, z = position.z * 0.55, time = sampleTime * 0.65;
+        const impulse = flowNoise * forceTime;
+        velocity.x += this.flowNoise.noise4d(x + 13.7, y, z, time) * impulse;
+        velocity.y += this.flowNoise.noise4d(x, y + 29.3, z, time) * impulse;
+        velocity.z += this.flowNoise.noise4d(x, y, z + 47.1, time) * impulse;
+      }
       const kicked = waveActive && !particle.shockwavePassed && wave.time <= sampleTime + duration &&
         crossShockwave(particle, wave, sampleTime, duration);
       if (!kicked) position.addScaledVector(velocity, duration);
