@@ -45,6 +45,12 @@ async function processMessage(data) {
       check(encoder._movie_push());
     } else if (data.type === 'finish') {
       check(encoder._movie_finish());
+      if (data.projectAtom) {
+        const atom = new Uint8Array(data.projectAtom);
+        if (handle.write(atom, { at: handle.getSize() }) !== atom.length) {
+          throw new Error('Could not embed the project in the MOV. Check browser storage.');
+        }
+      }
       handle.flush();
       handle.close();
       handle = null;

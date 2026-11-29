@@ -39,10 +39,10 @@
         <div class="file-actions">
           <div class="project-actions" role="group" aria-label="Project actions">
             <button id="save-project" type="button" disabled>Save project</button>
-            <button id="load-project" type="button" disabled>Load project</button>
+            <button id="load-project" type="button" title="Load a project JSON or a MOV with an embedded project" disabled>Load project</button>
             <button id="share-project" type="button" disabled>Copy share link</button>
             <button id="project-slots" type="button" disabled>Project slots</button>
-            <input id="project-file" type="file" accept=".json,application/json" hidden>
+            <input id="project-file" type="file" accept=".json,application/json,.mov,video/quicktime" hidden>
           </div>
           <div class="export-actions" role="group" aria-label="Export actions">
             <button id="export-svg" type="button" aria-label="Export SVG frame" title="Download the current frame as editable vector graphics" disabled>SVG</button>
@@ -255,6 +255,9 @@
         <input id="movie-name" type="text" aria-label="Movie file name" maxlength="100" placeholder="2027particles">
       </label>
       <p id="movie-background" hidden>Black background · Rec.709 SDR</p>
+      <label id="movie-project-row" class="check" title="Includes the complete editable scene, including muted emitters." hidden>
+        <input id="embed-movie-project" type="checkbox"> Embed project JSON
+      </label>
       <label class="select-row" title="Render at a larger size, then downsample to 1920 × 1080.">Render scale
         <select id="export-render-scale" aria-label="Render scale">
           <option value="100">100%</option>

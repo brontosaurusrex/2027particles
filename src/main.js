@@ -17,6 +17,7 @@ import { playExportChime, prepareExportChime } from './export-sound.js';
 import { mountBrightnessEditor } from './brightness-editor.js';
 import { mountProjectDraft } from './project-draft.js';
 import { mountProjectSlots } from './project-slots.js';
+import { readMovieProject } from './mov-project.js';
 import { BLOOM_THRESHOLD_BOUNDS, DEFAULT_BLOOM_THRESHOLD, EFFECT_NOISE_BOUNDS, EMITTER_BOUNDS, FORCE_BOUNDS,
   MATERIAL_DEFAULTS, NOISE_DEFAULTS, WIND_KEYS,
   modulationValue } from './modulation.js';
@@ -1318,6 +1319,7 @@ async function start() {
   const exportRenderScale = $('export-render-scale');
   const exportGpuFrames = $('export-gpu-frames');
   const movieName = $('movie-name');
+  const embedMovieProject = $('embed-movie-project');
   const projectFile = $('project-file');
   const projectStatus = $('project-status');
   let previewSamplesAtOpen;
@@ -1332,6 +1334,7 @@ async function start() {
     exportBackground.closest('label').hidden = movie;
     $('movie-background').hidden = !movie;
     $('movie-name-row').hidden = !movie;
+    $('movie-project-row').hidden = !movie;
     $('start-export').textContent = movie ? 'Export MOV' : 'Export ZIP';
   }
   exportFormat.addEventListener('change', syncExportFormat);
@@ -1372,6 +1375,7 @@ async function start() {
       playback: { frame: simulationFrameAtRate(frame, activeRate), durationFrames, playing, loop: loop.checked },
       exportBackground: exportBackground.value,
       exportFormat: exportFormat.value,
+      embedMovieProject: embedMovieProject.checked,
       exportRenderScale: Number(exportRenderScale.value),
       exportGpuFrames: Number(exportGpuFrames.value),
       printBackground: $('print-background').value,
@@ -1420,10 +1424,13 @@ async function start() {
     $('load-project').disabled = true;
     projectStatus.hidden = true;
     try {
-      const project = await readProject(file);
-      if (exportDialog.open || printDialog.open) throw new Error('Close the PNG export dialog before loading a project.');
+      const fromMovie = /\.mov$/i.test(file.name) || file.type === 'video/quicktime';
+      const project = await (fromMovie ? readMovieProject(file) : readProject(file));
+      if (exporting || exportDialog.open || printDialog.open) {
+        throw new Error('Close the export dialog or wait for the export to finish before loading a project.');
+      }
       restoreProject(project);
-      projectStatus.textContent = 'Project loaded.';
+      projectStatus.textContent = fromMovie ? 'Project loaded from MOV.' : 'Project loaded.';
     } catch (error) {
       projectStatus.textContent = error.message;
     } finally {
@@ -1470,6 +1477,7 @@ async function start() {
     $('black-preview').checked = black;
     exportBackground.value = project.exportBackground;
     exportFormat.value = project.exportFormat;
+    embedMovieProject.checked = project.embedMovieProject;
     exportRenderScale.value = String(project.exportRenderScale);
     exportGpuFrames.value = String(project.exportGpuFrames);
     syncExportFormat();
@@ -1612,7 +1620,7 @@ async function start() {
     const count = frameCount;
     const movie = exportFormat.value === 'cineform';
     $('start-export').disabled = true;
-    exportFormat.disabled = movieName.disabled = true;
+    exportFormat.disabled = movieName.disabled = embedMovieProject.disabled = true;
     $('close-export').textContent = 'Cancel';
     $('export-background').disabled = true;
     sequenceSampling.disabled = exportRenderScale.disabled = exportGpuFrames.disabled = true;
@@ -1632,6 +1640,7 @@ async function start() {
         downloadURL = null;
         downloadDestination = null;
       }
+      const projectJSON = movie && embedMovieProject.checked ? encodeProject(captureProject(), 0) : null;
       const snapshot = {
         camera: camera.clone(), target: orbit.target.clone(), noiseSources: structuredClone(noiseSources),
         frameRate: rate,
@@ -1666,7 +1675,7 @@ async function start() {
         exportStatus.textContent = `Exported ${exported} of ${count} frames`;
       };
       const file = movie
-        ? await (await import('./movie.js')).renderMovie(view, snapshot, destination, signal, onProgress)
+        ? await (await import('./movie.js')).renderMovie(view, snapshot, destination, signal, onProgress, projectJSON)
         : await renderArchive(view, snapshot, destination, signal, onProgress);
       if (file) {
         signal.throwIfAborted();
@@ -1693,7 +1702,7 @@ async function start() {
       updateTime?.();
       exporting = null;
       $('start-export').disabled = false;
-      exportFormat.disabled = movieName.disabled = false;
+      exportFormat.disabled = movieName.disabled = embedMovieProject.disabled = false;
       $('close-export').textContent = 'Close';
       $('export-background').disabled = false;
       sequenceSampling.disabled = exportRenderScale.disabled = exportGpuFrames.disabled = false;

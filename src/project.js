@@ -209,6 +209,7 @@ export function decodeProject(contents) {
     exportBackground: choice(project.exportBackground, ['transparent', 'winter', 'black'], 'export background'),
     exportFormat: choice(project.exportFormat === 'prores' ? 'cineform' : project.exportFormat ?? 'png',
       ['png', 'cineform'], 'export format'),
+    embedMovieProject: boolean(project.embedMovieProject ?? false, 'embed project in MOV'),
     exportRenderScale: choice(project.exportRenderScale ?? 100, [100, 150], 'export render scale'),
     exportGpuFrames: integer(project.exportGpuFrames ?? DEFAULT_EXPORT_GPU_FRAMES, 1, MAX_EXPORT_GPU_FRAMES, 'GPU frames in flight'),
     printBackground: choice(project.printBackground ?? 'transparent', ['transparent', 'black'], 'print background'),
