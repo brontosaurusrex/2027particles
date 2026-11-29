@@ -119,7 +119,7 @@ summary { padding: 13px 15px; font-weight: 650; }
 #slots-dialog h2 { margin-bottom: .7rem; }
 #slots-dialog select, #slots-dialog input { width: min(68%, 16rem); }
 #slots-dialog .select-row + .select-row { margin-top: .4rem; }
-#slots-dialog .dialog-actions { flex-wrap: wrap; }
+.slot-backup-actions { justify-content: flex-start; border-top: 1px solid var(--line); padding-top: 14px; }
 #delete-emitter { margin-top: 3px; }
 dialog { width: min(438px, calc(100vw - 32px)); padding: 23px; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 9px; }
 dialog::backdrop { background: #080911bb; }

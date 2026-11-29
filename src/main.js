@@ -15,6 +15,7 @@ import {
 import { renderVectorFrame } from './export-svg.js';
 import { playExportChime, prepareExportChime } from './export-sound.js';
 import { mountBrightnessEditor } from './brightness-editor.js';
+import { mountProjectDraft } from './project-draft.js';
 import { mountProjectSlots } from './project-slots.js';
 import { BLOOM_THRESHOLD_BOUNDS, DEFAULT_BLOOM_THRESHOLD, EFFECT_NOISE_BOUNDS, EMITTER_BOUNDS, FORCE_BOUNDS,
   MATERIAL_DEFAULTS, NOISE_DEFAULTS, WIND_KEYS,
@@ -1311,8 +1312,17 @@ async function start() {
 
   const restoreLastSlot = mountProjectSlots(
     $('slots-dialog'), $('project-slots'), captureProject, restoreProject, structuredClone(captureProject()),
-    (slot, saved) => { if (saved || activeProjectSlot?.index === slot.index) activeProjectSlot = slot; },
+    (slot, saved) => {
+      if (saved || activeProjectSlot?.index === slot.index) {
+        activeProjectSlot = slot;
+        draft.save();
+      }
+    },
+    backup => downloadFile(backup, 'application/json', '2027-particles.slots.json'),
   );
+  const draft = mountProjectDraft(captureProject, () => activeProjectSlot, restoreProject);
+  orbit.addEventListener('end', () => { if (ready) draft.save(); });
+  canvas.addEventListener('pointerup', () => { if (ready && mode !== 'orbit') draft.save(); });
 
   $('save-project').addEventListener('click', () => {
     const json = encodeProject(captureProject());
@@ -1355,6 +1365,7 @@ async function start() {
 
   function restoreProject(project, slot = null) {
     activeProjectSlot = slot;
+    if (slot) $('project-slot').value = String(slot.index);
     const { wind, shockwave: savedShockwave, ...savedForces } = project.forces;
     Object.assign(forces, savedForces);
     forces.wind.splice(0, 3, ...wind);
@@ -1420,6 +1431,7 @@ async function start() {
     seek(frameAtRate(project.playback.frame, activeRate));
     if (project.playback.playing) play(false);
     else pause();
+    if (ready) draft.save();
   }
 
   function emitterFileSuffix(visibleIds) {
@@ -1635,17 +1647,21 @@ async function start() {
     studioLighting.textContent = 'Studio HDRI unavailable';
   }
   hdriBackdrop.disabled = winterEnvironment.status === 'rejected' && studioEnvironment.status === 'rejected';
-  let sharedProject;
-  try {
-    sharedProject = await readShareLink(location.hash);
-  } catch {
-    projectStatus.textContent = 'Could not open the shared project.';
-    projectStatus.hidden = false;
+  // Reloading an already imported share should resume edits. A new share link opens its own scene.
+  if (history.state?.importedShare !== location.hash || !draft.restore()) {
+    let sharedProject;
+    try {
+      sharedProject = await readShareLink(location.hash);
+    } catch {
+      projectStatus.textContent = 'Could not open the shared project.';
+      projectStatus.hidden = false;
+    }
+    if (!draft.restore(sharedProject) && !await restoreLastSlot()) play();
+    if (sharedProject) history.replaceState({ ...history.state, importedShare: location.hash }, '');
   }
-  if (sharedProject) restoreProject(sharedProject);
-  else if (!await restoreLastSlot()) play();
   status.textContent = view.isWebGL ? 'WebGL 2' : 'WebGPU';
   ready = true;
+  draft.start();
   $('export').disabled = false;
   $('export-svg').disabled = false;
   printButton.disabled = false;

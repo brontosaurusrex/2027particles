@@ -1,10 +1,13 @@
-import { decodeProject, encodeProject } from './project.js';
+import { MAX_FILE_BYTES, decodeProject, encodeProject } from './project.js';
 import { emitterSettings } from './simulation.js';
 
-const SLOT_COUNT = 20;
+export const SLOT_COUNT = 20;
 const DATABASE_NAME = '2027particles';
 const LEGACY_KEY = '2027particles.emitter-presets.v1';
 const LAST_SLOT_KEY = '2027particles.last-opened-slot.v1';
+const BACKUP_FORMAT = '2027-particles-slots';
+const BACKUP_VERSION = 1;
+const slotNumber = index => String(index + 1).padStart(2, '0');
 
 function connect() {
   return new Promise((resolve, reject) => {
@@ -28,14 +31,65 @@ function transaction(database, stores, mode, operation) {
   });
 }
 
-export function mountProjectSlots(dialog, open, captureProject, restoreProject, starterProject, onSlotNameChange) {
+async function readSlots(db) {
+  const projects = new Map();
+  const names = await transaction(db, ['projects', 'names'], 'readonly', tx => {
+    const request = tx.objectStore('projects').openCursor();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      projects.set(cursor.key, cursor.value);
+      cursor.continue();
+    };
+    return tx.objectStore('names').getAll();
+  });
+  const namesByIndex = new Map(names.map(({ index, name }) => [index, name]));
+  return Array.from(projects, ([index, project]) => ({
+    index, name: namesByIndex.get(index) ?? `Project ${slotNumber(index)}`, project,
+  }));
+}
+
+async function readBackup(file, maxNameLength) {
+  if (file.size > SLOT_COUNT * MAX_FILE_BYTES + 4096) throw new Error('The slot backup is too large.');
+  let backup;
+  try {
+    backup = JSON.parse(await file.text());
+  } catch {
+    throw new Error('Could not read the slot backup JSON.');
+  }
+  if (backup?.format !== BACKUP_FORMAT || backup.version !== BACKUP_VERSION) {
+    throw new Error('Unsupported 2027 Particles slot backup.');
+  }
+  if (!Array.isArray(backup.slots) || backup.slots.length < 1 || backup.slots.length > SLOT_COUNT) {
+    throw new Error('The backup must contain between 1 and 20 saved slots.');
+  }
+  const indices = new Set();
+  return backup.slots.map(entry => {
+    const index = entry?.index;
+    if (!Number.isInteger(index) || index < 0 || index >= SLOT_COUNT || indices.has(index)) {
+      throw new Error('The backup contains an invalid or duplicate slot number.');
+    }
+    indices.add(index);
+    const name = typeof entry.name === 'string' ? entry.name.trim() : '';
+    if (!name || name.length > maxNameLength) throw new Error(`Invalid name for slot ${slotNumber(index)}.`);
+    try {
+      return { index, name, project: encodeProject(decodeProject(JSON.stringify(entry.project)), 0) };
+    } catch (error) {
+      throw new Error(`Slot ${slotNumber(index)} · ${error.message}`);
+    }
+  });
+}
+
+export function mountProjectSlots(dialog, open, captureProject, restoreProject, starterProject, onSlotNameChange, downloadBackup) {
   const select = dialog.querySelector('#project-slot');
   const name = dialog.querySelector('#project-slot-name');
   const rename = dialog.querySelector('#rename-slot');
   const load = dialog.querySelector('#load-slot');
   const save = dialog.querySelector('#save-slot');
+  const exportSlots = dialog.querySelector('#export-slots');
+  const importSlots = dialog.querySelector('#import-slots');
+  const backupFile = dialog.querySelector('#slot-backup-file');
   const status = dialog.querySelector('#slot-status');
-  const slotNumber = index => String(index + 1).padStart(2, '0');
   const slotIndex = () => Number(select.value);
   const slotNames = new Map();
   const legacy = Array.from({ length: SLOT_COUNT }, (_, index) => {
@@ -61,6 +115,7 @@ export function mountProjectSlots(dialog, open, captureProject, restoreProject, 
     const index = slotIndex();
     const savedName = slotNames.get(index);
     select.disabled = name.disabled = save.disabled = busy;
+    exportSlots.disabled = importSlots.disabled = busy;
     load.disabled = busy || (!savedName && !legacy[index]);
     rename.disabled = busy || !savedName || !name.value.trim() || name.value.trim() === savedName;
     save.textContent = savedName || legacy[index] ? 'Overwrite' : 'Save';
@@ -135,6 +190,46 @@ export function mountProjectSlots(dialog, open, captureProject, restoreProject, 
     selectSlot();
   });
   name.addEventListener('input', updateButtons);
+
+  exportSlots.addEventListener('click', () => run(async db => {
+    const saved = await readSlots(db);
+    if (!saved.length) throw new Error('There are no saved projects to export.');
+    const slots = saved.map(({ index, name, project }) => ({ index, name, project: JSON.parse(project) }));
+    downloadBackup(JSON.stringify({ format: BACKUP_FORMAT, version: BACKUP_VERSION, slots }) + '\n');
+    showStatus(`Exported ${slots.length} saved ${slots.length === 1 ? 'slot' : 'slots'}.`);
+  }));
+
+  importSlots.addEventListener('click', () => backupFile.click());
+  backupFile.addEventListener('change', () => {
+    const file = backupFile.files[0];
+    backupFile.value = '';
+    if (!file) return;
+    run(async db => {
+      const slots = await readBackup(file, name.maxLength);
+      const existing = new Set(await transaction(db, 'projects', 'readonly', tx => tx.objectStore('projects').getAllKeys()));
+      if (!dialog.open) return;
+      const conflicts = slots.filter(({ index }) => existing.has(index) || legacy[index]);
+      if (conflicts.length) {
+        const numbers = conflicts.map(({ index }) => slotNumber(index)).join(', ');
+        if (!window.confirm(`Replace the saved ${conflicts.length === 1 ? 'project in slot' : 'projects in slots'} ${numbers}?`)) {
+          showStatus('Import cancelled.');
+          return;
+        }
+      }
+      await transaction(db, ['projects', 'names'], 'readwrite', tx => {
+        const projects = tx.objectStore('projects');
+        const names = tx.objectStore('names');
+        for (const { index, name, project } of slots) {
+          if (existing.has(index)) projects.put(project, index);
+          else projects.add(project, index); // Abort if another tab saves here before the import commits.
+          names.put({ index, name });
+        }
+      });
+      for (const { index, name } of slots) slotNames.set(index, name);
+      refresh(slotIndex());
+      showStatus(`Imported ${slots.length} saved ${slots.length === 1 ? 'slot' : 'slots'}.`);
+    });
+  });
 
   save.addEventListener('click', () => {
     const index = slotIndex();

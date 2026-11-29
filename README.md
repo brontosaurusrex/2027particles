@@ -19,11 +19,13 @@ To reposition an emitter, select it, click Move, and drag in the viewport. Its g
 
 Choose Curve in Line, Outline, or Area mode. Click to place points on the drawing plane. Use Finish curve or Enter to commit it. Backspace removes the last point while drawing, and Escape cancels the curve.
 
-Save project downloads a JSON file with the emitters, camera, forces, trail and blur settings, drawing plane, timeline and export preferences. Load project restores that file in the editor. Project slots hold the same full scene in 20 named slots in your browser. The editor reopens the last slot you loaded when the page starts. Use Rename to change a slot's name while keeping its saved scene. Copy share link opens the complete project in any browser that can reach the editor. Link creation is limited to 8,000 characters. Use the JSON file for larger projects.
+Save project downloads a JSON file with the emitters, camera, forces, trail and blur settings, drawing plane, timeline and export preferences. Load project restores that file in the editor. Project slots hold the same full scene in 20 named slots in your browser. Export all slots downloads one JSON backup of every saved slot. Import all slots preserves the slot numbers and names, and asks before replacing any of those slots. Use Rename to change a slot's name while keeping its saved scene.
+
+The editor automatically resumes the working scene and the inspector's open sections when you reopen it in the same browser profile. Copy share link opens the complete project in any browser that can reach the editor. Link creation is limited to 8,000 characters. Use the JSON file for larger projects.
 
 Select an emitter and use Solo to isolate it or Mute to hide it. Duplicate emitter copies its geometry, transform, and settings into a new editable emitter. Solo temporarily overrides mute. The preview and all exports show the same emitters. When exporting an isolated emitter, the filename includes its emitter number so you can keep each layer separate.
 
-Right-click a slider to reset it to its default value.
+Collapse Particle settings under Emitters to hide the particle sliders. Right-click a slider to reset it to its default value.
 
 Use Fullscreen or press F for a clean animation preview. Drag to orbit or scroll to zoom. Press Space to play or pause and Escape to return to the editor.
 

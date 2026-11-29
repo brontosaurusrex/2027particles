@@ -104,8 +104,8 @@ function readEmitter(value, legacyTrails) {
   };
 }
 
-export function encodeProject(project) {
-  return JSON.stringify({ format: FORMAT, version: VERSION, ...project }, null, 2) + '\n';
+export function encodeProject(project, indent = 2) {
+  return JSON.stringify({ format: FORMAT, version: VERSION, ...project }, null, indent) + '\n';
 }
 
 export async function readProject(file) {
