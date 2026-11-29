@@ -713,7 +713,7 @@ async function start() {
     paletteRow.append('Palette', palette);
     emission.append(paletteRow);
     for (const [label, key, min, max, step, suffix, title] of [
-      ['Rate / sec', 'rate', 0, 400, 1], ['Lifetime (s)', 'lifetime', 0.1, 8, 0.1],
+      ['Rate / sec', 'rate', 0, 400, 1], ['Lifetime (s)', 'lifetime', ...EMITTER_BOUNDS.lifetime, 0.1],
       ['Lifetime variation', 'lifetimeVariation', 0, 100, 1, '%'],
       ['Chip size', 'size', MIN_CHIP_SIZE, 0.3, 0.001], ['Size variation', 'sizeVariation', 0, 150, 1, '%'],
       ['Launch speed', 'speed', 0, 10, 0.1],

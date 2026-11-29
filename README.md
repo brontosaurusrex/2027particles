@@ -46,7 +46,7 @@ Every emitter uses a mix of hearts, stars, snowflakes, solid circles, plus signs
 Rotation speed sets the tumble rate in degrees per second. Rotation variation spreads that rate above and below the selected speed. Set speed to 0°/s to hold each particle's starting orientation.
 Particle trails take their rotation speed from the head particle. The rate falls from 3× at the head to 0.1× at the trail tip.
 
-Lifetime variation gives particles a spread around the selected Lifetime. At 0%, particles have the same starting lifetime. The 28% default preserves the original spread.
+Each emitter can set a base particle lifetime of up to 60 seconds. Lifetime variation gives particles a spread around the selected Lifetime. At 0%, particles have the same starting lifetime. The 28% default preserves the original spread.
 
 Split chance gives each particle a chance to burst once partway through its life. Burst size variation increases the spread in 3D and raises the spark count from six at 0% to a random 16–32 at 100% when the particle pool has room. Burst sparks use the emitter palette and hue variation.
 

@@ -10,7 +10,7 @@ export const NOISE_DEFAULTS = [{ rate: 0.5, detail: 20 }, { rate: 1, detail: 20 
 export const CHANNEL_BOUNDS = { rate: [0.05, 8], detail: [0, 100] };
 
 export const EMITTER_BOUNDS = {
-  rate: [0, 400], lifetime: [0.1, 8], lifetimeVariation: [0, 100], size: [MIN_CHIP_SIZE, 0.3], sizeVariation: [0, 150],
+  rate: [0, 400], lifetime: [0.1, 60], lifetimeVariation: [0, 100], size: [MIN_CHIP_SIZE, 0.3], sizeVariation: [0, 150],
   speed: [0, 10], speedVariation: [0, 200], launchSpread: [0, 200], hueVariation: [0, 180], drawSpeed: [0, 100],
   smoothing: [0, 100], rotationSpeed: [0, 360], rotationVariation: [0, 100], splitChance: [0, 100],
   burstSizeVariation: [0, 100], brightnessVariation: [0, 100], sparkleAmount: [0, 100],
