@@ -69,6 +69,7 @@ body:has(.viewport:fullscreen) :is(.toolbar, .timeline, .inspector) { visibility
 .stage[data-draw=true] { cursor: crosshair; }
 .stage[data-move=true] { cursor: grab; }
 .stage[data-move=true]:active { cursor: grabbing; }
+.stage[data-focus-pick=true] { cursor: crosshair; }
 .viewport:fullscreen .stage { cursor: default; }
 .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .frame-guide { position: absolute; inset: 0; border: 1px solid #d8ddf14a; pointer-events: none; z-index: 1; }
@@ -112,6 +113,8 @@ summary { padding: 13px 15px; font-weight: 650; }
 .select-row select, .number-row input, .range-row output { max-width: 100%; }
 .range-row { display: grid; grid-template-columns: minmax(max-content, 9.5rem) minmax(0, 1fr) 3.6rem; font-size: .92rem; }
 .range-row > span { white-space: nowrap; text-align: end; }
+.range-row > .focus-picker { justify-self: end; padding: 0; border: 0; background: none; color: var(--gold); white-space: nowrap; text-decoration: underline dotted; text-underline-offset: .2em; }
+.focus-picker[aria-pressed=true] { text-decoration-style: solid; }
 .range-row input { width: 100%; min-width: 0; margin: 0; }
 .range-row output { color: var(--muted); text-align: start; font-variant-numeric: tabular-nums; }
 .number-row input { width: 92px; }
@@ -144,6 +147,7 @@ dialog progress { width: 100%; margin-top: 14px; }
   .export-actions { margin-inline-start: 0; }
   .range-row { grid-template-columns: 1fr auto; }
   .range-row > span { text-align: start; }
+  .range-row > .focus-picker { justify-self: start; }
   .range-row input { grid-column: 1 / -1; grid-row: 2; }
   .range-row output { grid-column: 2; grid-row: 1; text-align: end; }
 }

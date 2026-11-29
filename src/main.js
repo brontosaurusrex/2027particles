@@ -85,6 +85,8 @@ async function start() {
   let focalLength = DEFAULT_FOCAL_LENGTH;
   let previewFullscreen = false;
   let mode = 'orbit';
+  let pickingFocus = false;
+  let focusClick;
   let stroke = null;
   let strokeOrigin;
   let rectangleCorner;
@@ -296,6 +298,7 @@ async function start() {
   }
 
   function setMode(value) {
+    if (pickingFocus) setPickingFocus(false);
     if (mode !== value) discardCurve();
     const wasMoving = mode === 'move';
     mode = value;
@@ -320,6 +323,10 @@ async function start() {
   }
 
   function showDrawingHint() {
+    if (pickingFocus) {
+      $('hint').textContent = 'Click a particle to set focus. Esc cancels.';
+      return;
+    }
     const primitive = !drawingShape.disabled && drawingShape.value;
     const primitiveHints = {
       circle: 'Drag from the center to set the circle radius.',
@@ -361,6 +368,7 @@ async function start() {
     const active = document.fullscreenElement === viewport;
     if (previewFullscreen === active) return;
     previewFullscreen = active;
+    if (pickingFocus) setPickingFocus(false);
     orbit.enabled = active || mode === 'orbit';
     if (active) {
       finishEmitterDrag();
@@ -419,6 +427,14 @@ async function start() {
 
   finishCurveButton.addEventListener('click', finishCurve);
   canvas.addEventListener('pointerdown', event => {
+    if (pickingFocus) {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      focusClick = { x: event.clientX - rect.left, y: event.clientY - rect.top, width: rect.width, height: rect.height };
+      dirty = true;
+      return;
+    }
     if (previewFullscreen || mode === 'orbit' || (stroke && stroke.primitive !== 'curve') || event.button !== 0) return;
     if (mode === 'move') {
       startEmitterDrag(event);
@@ -466,6 +482,7 @@ async function start() {
     canvas.setPointerCapture(event.pointerId);
   });
   canvas.addEventListener('pointermove', event => {
+    if (pickingFocus) return;
     if (emitterDrag?.pointerId === event.pointerId) {
       moveEmitterDrag(event);
       return;
@@ -605,6 +622,7 @@ async function start() {
       noiseAmount.input.disabled = !noiseChannel.value;
       noiseDialog.showModal();
     });
+    return control;
   }
 
   noiseChannel.addEventListener('change', () => { noiseAmount.input.disabled = !noiseChannel.value; });
@@ -965,11 +983,23 @@ async function start() {
   }
   attachNoise(shutterField, effects, 'shutter', EFFECT_NOISE_BOUNDS.shutter, () => { dirty = true; }, shutterLabel);
   syncShutterReadout();
-  const focus = range(cameraPanel, 'Focus distance', 0.2, 40, 0.1, effects.focus, value => {
+  const focus = range(cameraPanel, 'Focus distance', 0.2, 40, 0.01, effects.focus, value => {
+    if (pickingFocus) setPickingFocus(false);
     effects.focus = value;
     dirty = true;
   });
-  attachNoise(focus, effects, 'focus', EFFECT_NOISE_BOUNDS.focus, () => { dirty = true; });
+  const focusPicker = document.createElement('button');
+  focusPicker.type = 'button';
+  focusPicker.className = 'focus-picker';
+  focusPicker.textContent = focus.label;
+  focusPicker.title = 'Pick the focus distance from a particle in the viewport';
+  focusPicker.setAttribute('aria-pressed', 'false');
+  focusPicker.disabled = true;
+  const focusRow = document.createElement('div');
+  focusRow.className = focus.row.className;
+  focus.row.replaceWith(focusRow);
+  focusRow.append(focusPicker, focus.input, focus.output);
+  const focusNoise = attachNoise({ ...focus, row: focusRow }, effects, 'focus', EFFECT_NOISE_BOUNDS.focus, () => { dirty = true; });
   focus.input.title = 'Distance from the camera lens to the plane that stays sharp.';
   function syncFocusRange() {
     const distance = camera.position.distanceTo(orbit.target);
@@ -977,6 +1007,37 @@ async function start() {
     focus.setValue(effects.focus);
   }
   orbit.addEventListener('change', syncFocusRange);
+  focusPicker.addEventListener('click', () => setPickingFocus(!pickingFocus));
+
+  function setPickingFocus(active) {
+    pickingFocus = active;
+    focusClick = null;
+    stage.dataset.focusPick = String(active);
+    focusPicker.setAttribute('aria-pressed', String(active));
+    orbit.enabled = !active && (previewFullscreen || mode === 'orbit');
+    if (active) {
+      finishEmitterDrag();
+      pause();
+    }
+    showDrawingHint();
+    dirty = true;
+  }
+
+  function applyPickedFocus(camera) {
+    const distance = view.pickFocusDistance(camera, focusClick);
+    focusClick = null;
+    if (distance === null) {
+      $('hint').textContent = 'No particle here. Click a particle or press Esc.';
+      return;
+    }
+    delete effects.noise.focus;
+    effects.focus = Number(THREE.MathUtils.clamp(distance, ...EFFECT_NOISE_BOUNDS.focus).toFixed(2));
+    syncFocusRange();
+    focusNoise.refresh();
+    setPickingFocus(false);
+    draft.save();
+  }
+
   const hdriBackdrop = $('show-hdri');
   hdriBackdrop.addEventListener('change', () => {
     showHdri = hdriBackdrop.checked;
@@ -1005,6 +1066,7 @@ async function start() {
   }
 
   function play(restartAtEnd = true) {
+    if (pickingFocus) setPickingFocus(false);
     if (restartAtEnd && frame === frameCount) seek(1);
     playStart = performance.now();
     playFrame = frame;
@@ -1052,6 +1114,11 @@ async function start() {
   document.addEventListener('keyup', refreshRectangleConstraint);
   document.addEventListener('keydown', event => {
     refreshRectangleConstraint(event);
+    if (event.key === 'Escape' && pickingFocus && !document.querySelector('dialog[open]')) {
+      event.preventDefault();
+      setPickingFocus(false);
+      return;
+    }
     if (event.key === 'Escape' && emitterDrag) {
       event.preventDefault();
       finishEmitterDrag();
@@ -1206,13 +1273,14 @@ async function start() {
     const height = Math.round(width * HEIGHT / WIDTH);
     dirty = false;
     shockwaveMarker.visible = shockwave.enabled && !playing;
-    const showGuides = (mode !== 'orbit' || shockwaveMarker.visible) && !previewFullscreen;
+    const showGuides = (mode !== 'orbit' || shockwaveMarker.visible) && !previewFullscreen && !pickingFocus;
 
-    view.draw(simulation, simulationFrame, camera, effects, width, height, {
+    const previewCamera = view.draw(simulation, simulationFrame, camera, effects, width, height, {
       exporting: false, sampleCount: previewSamples, backdrop: showHdri ? 'active' : undefined, black, frameRate: rate,
       fastTrails: adaptive, showReference: !previewFullscreen, overlay: showGuides ? guides : null, target: orbit.target,
-      updateOverlay: () => updateGuideProgress(simulationFrame),
+      updateOverlay: () => updateGuideProgress(simulationFrame), sharpPreview: pickingFocus,
     });
+    if (focusClick) applyPickedFocus(previewCamera);
     lastPreviewSamples = previewSamples;
     if (width !== lastWidth) {
       previewResolution.textContent = `${width} × ${height}`;
@@ -1274,6 +1342,7 @@ async function start() {
   }
 
   function openExportDialog(dialog, select) {
+    if (pickingFocus) setPickingFocus(false);
     previewSamplesAtOpen = lastPreviewSamples;
     select.closest('label').hidden = effects.depth === 0 && !effects.noise.depth?.amount;
     select.querySelector('[value="preview"]').textContent =
@@ -1662,6 +1731,7 @@ async function start() {
   status.textContent = view.isWebGL ? 'WebGL 2' : 'WebGPU';
   ready = true;
   draft.start();
+  focusPicker.disabled = false;
   $('export').disabled = false;
   $('export-svg').disabled = false;
   printButton.disabled = false;

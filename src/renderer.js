@@ -366,6 +366,48 @@ class ParticleRenderer {
     return moved;
   }
 
+  pickFocusDistance(camera, { x, y, width, height }) {
+    const pointer = new THREE.Vector2(2 * x / width - 1, 1 - 2 * y / height);
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(pointer, camera);
+    const particle = new THREE.Mesh(this.chips[0].geometry, this.chips[0].material);
+    const center = new THREE.Vector3();
+    const hits = [];
+    let nearestSurface = Infinity;
+    let hitDepth = null;
+    let nearestPixels = 6 ** 2;
+    let nearbyDepth = null;
+    // Use the instance transforms from the sharp preview, including particle trails and glints.
+    for (const batch of [...this.chips, this.sparks, ...this.trails.particles]) {
+      particle.geometry = batch.geometry;
+      particle.material = batch.material;
+      const opacity = batch.geometry.getAttribute('lifetimeAppearance');
+      for (let index = 0; index < batch.count; index++) {
+        if (opacity.getX(index) < 0.001) continue;
+        batch.getMatrixAt(index, particle.matrixWorld);
+        particle.matrixWorld.premultiply(batch.matrixWorld);
+        center.setFromMatrixPosition(particle.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+        const depth = -center.z;
+        if (depth < camera.near || depth > camera.far) continue;
+
+        particle.raycast(ray, hits);
+        for (const hit of hits) {
+          if (hit.distance >= nearestSurface) continue;
+          nearestSurface = hit.distance;
+          hitDepth = depth;
+        }
+        hits.length = 0;
+        if (hitDepth !== null) continue;
+        center.applyMatrix4(camera.projectionMatrix);
+        const pixels = ((center.x - pointer.x) * width / 2) ** 2 + ((center.y - pointer.y) * height / 2) ** 2;
+        if (pixels >= nearestPixels) continue;
+        nearestPixels = pixels;
+        nearbyDepth = depth;
+      }
+    }
+    return hitDepth ?? nearbyDepth;
+  }
+
   updateInstances(simulation, time, camera, effects, width = WIDTH, height = HEIGHT, fastTrails = false, bounds) {
     const { object, chips, sparks, trails } = this;
     const chipRadius = this.beveled ? this.beveledChipRadius : this.sharpChipRadius;
@@ -491,9 +533,10 @@ class ParticleRenderer {
   draw(simulation, frame, camera, settings, width, height, options) {
     const { renderer, samples, accumulation, sky, output } = this;
     const { exporting, sampleCount, backdrop, black, overlay, updateOverlay, showReference, target, frameRate = FPS,
-      fastTrails = false, supersampled = false, lensSamplesPerTime = 1 } = options;
+      fastTrails = false, supersampled = false, lensSamplesPerTime = 1, sharpPreview = false } = options;
     camera = this.frameCamera(simulation, camera, settings, frame, target);
     settings = this.frameEffects(simulation, settings, frame);
+    if (sharpPreview) settings = { ...settings, depth: 0, shutter: 0 };
     this.setLighting(settings.lighting);
     this.setChipEdges(settings.beveled === true);
     const reference = !exporting && showReference ? this.reference : null;
@@ -598,6 +641,7 @@ class ParticleRenderer {
       renderer.autoClear = true;
     }
     renderer.setRenderTarget(null);
+    return camera;
   }
 
   async readImage() {
