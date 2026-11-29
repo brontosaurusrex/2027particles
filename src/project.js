@@ -159,6 +159,10 @@ export function decodeProject(contents) {
   const editor = object(project.editor, 'editor');
   const playback = object(project.playback, 'playback');
   const durationFrames = integer(playback.durationFrames ?? FRAME_COUNT, 1, MAX_DURATION_FRAMES, 'timeline length');
+  const exportRange = object(project.exportRange ?? {}, 'export frame range');
+  const firstFrame = integer(exportRange.firstFrame ?? 1, 1, durationFrames, 'export in frame');
+  const lastFrame = exportRange.lastFrame == null ? null :
+    integer(exportRange.lastFrame, firstFrame, durationFrames, 'export out frame');
   const sampling = project.exportDofSampling === undefined ? {} : object(project.exportDofSampling, 'DOF sampling');
   const position = vector(camera.position, 3, -1e9, 1e9, 'camera position');
   const target = vector(camera.target, 3, -1e9, 1e9, 'camera target');
@@ -216,6 +220,8 @@ export function decodeProject(contents) {
       ['png', 'cineform'], 'export format'),
     embedMovieProject: boolean(project.embedMovieProject ?? true, 'embed project in MOV'),
     exportRenderScale: choice(project.exportRenderScale ?? 100, [100, 150], 'export render scale'),
+    // Save the range in the same fixed 50 fps timebase as the playhead. A null Out follows the timeline end.
+    exportRange: { firstFrame, lastFrame },
     exportGpuFrames: integer(project.exportGpuFrames ?? DEFAULT_EXPORT_GPU_FRAMES, 1, MAX_EXPORT_GPU_FRAMES, 'GPU frames in flight'),
     printBackground: choice(project.printBackground ?? 'transparent', ['transparent', 'black'], 'print background'),
     exportDofSampling: {

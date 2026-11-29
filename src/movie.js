@@ -2,7 +2,7 @@ import { renderFrames } from './export.js';
 import { WIDTH, HEIGHT } from './renderer.js';
 import { encodeMovieProject } from './mov-project.js';
 
-export async function renderMovie(view, snapshot, destination, signal, onProgress, projectJSON = null) {
+export async function renderMovie(view, snapshot, destination, signal, onProgress, projectJSON = null, onFrame) {
   const projectAtom = projectJSON === null ? null : encodeMovieProject(projectJSON);
   const worker = new Worker(new URL('./movie-worker.js', import.meta.url), { type: 'module' });
   let nextId = 0;
@@ -37,7 +37,7 @@ export async function renderMovie(view, snapshot, destination, signal, onProgres
     await renderFrames(view, { ...snapshot, black: true }, signal, async image => {
       const pixels = image.data.buffer;
       await request({ type: 'frame', pixels }, [pixels]);
-    }, onProgress);
+    }, onProgress, onFrame);
     await request({ type: 'finish', projectAtom }, projectAtom ? [projectAtom] : []);
     const file = await destination.handle.getFile();
     signal.throwIfAborted();

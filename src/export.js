@@ -152,10 +152,10 @@ export async function discardDestination(destination) {
   if (destination?.directory) await destination.directory.removeEntry(destination.temporaryName);
 }
 
-export async function renderFrames(view, snapshot, signal, receive, onProgress) {
+export async function renderFrames(view, snapshot, signal, receive, onProgress, onFrame) {
   const simulation = new Simulation(snapshot.forces, snapshot.emitters, view.particleShapes, snapshot.visibleEmitterIds,
     snapshot.noiseSources);
-  const { frameCount, frameRate } = snapshot;
+  const { firstFrame = 1, frameCount, frameRate } = snapshot;
   const sampling = exportSampling(snapshot);
   const supersampled = snapshot.renderScale === 150;
   const scale = supersampled ? ANIMATION_SUPERSAMPLE : 1;
@@ -171,16 +171,17 @@ export async function renderFrames(view, snapshot, signal, receive, onProgress) 
     const image = await read;
     await pendingWrite;
     signal.throwIfAborted();
+    onFrame?.(image, frame);
     pendingWrite = Promise.resolve(receive(image, frame)).then(() => {
       signal.throwIfAborted();
-      onProgress(frame);
+      onProgress(frame - firstFrame + 1);
     });
     // Encoding can fail while later frames are rendering or being read back.
     pendingWrite.catch(() => {});
   }
 
   try {
-    for (let frame = 1; frame <= frameCount; frame++) {
+    for (let frame = firstFrame; frame < firstFrame + frameCount; frame++) {
       if (readbackLimit > DEFAULT_EXPORT_GPU_FRAMES && performance.now() - lastYield >= 48) {
         // Large batches can spend several frames on the main thread before awaiting a read.
         await new Promise(resolve => setTimeout(resolve, 0));
@@ -206,7 +207,7 @@ export async function renderFrames(view, snapshot, signal, receive, onProgress) 
   }
 }
 
-export async function renderArchive(view, snapshot, destination, signal, onProgress) {
+export async function renderArchive(view, snapshot, destination, signal, onProgress, onFrame) {
   const png = new OffscreenCanvas(WIDTH, HEIGHT);
   const context = png.getContext('2d');
   const writer = (await destination.handle.createWritable()).getWriter();
@@ -225,7 +226,7 @@ export async function renderArchive(view, snapshot, destination, signal, onProgr
       await zip.add(`frame_${String(frame).padStart(4, '0')}.png`, new BlobReader(blob), {
         level: 0, useWebWorkers: false, signal,
       });
-    }, onProgress);
+    }, onProgress, onFrame);
     await zip.close();
     return destination.directory ? await destination.handle.getFile() : null;
   } catch (error) {

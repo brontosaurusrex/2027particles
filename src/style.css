@@ -136,6 +136,20 @@ dialog::backdrop { background: #080911bb; }
 dialog h2 { margin: 0; font-size: 1.3rem; }
 dialog p { color: var(--muted); }
 dialog progress { width: 100%; margin-top: 14px; }
+.export-layout { display: grid; gap: 16px; align-items: start; }
+#export-dialog:has(#export-monitor:not([hidden])) { width: min(740px, calc(100vw - 32px)); }
+.export-layout:has(#export-monitor:not([hidden])) { grid-template-columns: minmax(0, 240px) minmax(0, 1fr); }
+#export-monitor { margin: 0; }
+#export-preview { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 4px; background: repeating-conic-gradient(#141720 0% 25%, #222633 0% 50%) 0 / 16px 16px; }
+#export-preview-frame { margin-top: 6px; color: var(--muted); font-variant-numeric: tabular-nums; }
+#export-range { margin: 0 0 .5rem; padding: .2rem .6rem .4rem; border: 1px solid var(--line); border-radius: 5px; }
+.export-range-row { display: grid; grid-template-columns: 2rem minmax(0, 1fr) 4.75rem; gap: 8px; align-items: center; min-height: 36px; }
+.export-range-row input { width: 100%; min-width: 0; margin: 0; }
+.export-range-row input[type=number] { padding: .24rem .35rem; }
+@media (max-width: 630px) {
+  .export-layout:has(#export-monitor:not([hidden])) { grid-template-columns: minmax(0, 1fr); }
+  #export-monitor { width: min(100%, 240px); }
+}
 .export-time { display: flex; justify-content: space-between; gap: 8px; margin: 10px 0 0; font-variant-numeric: tabular-nums; }
 .dialog-actions { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 19px; }
 @media (max-width: 900px) { .toolbar { gap: 6px; } #reset-view { margin-left: 0; } }

@@ -243,42 +243,63 @@
     <form id="export-form">
       <h2 id="export-title">Export animation</h2>
       <p id="export-summary">500 frames · 1920 × 1080 · 50 fps</p>
-      <label class="select-row">Format
-        <select id="export-format" aria-label="Export format">
-          <option value="png">PNG sequence</option>
-          <option value="cineform">CineForm MOV</option>
-        </select>
-      </label>
-      <label class="select-row">Background
-        <select id="export-background">
-          <option value="transparent">Transparent</option>
-          <option value="winter">Winter backdrop</option>
-          <option value="black">Black</option>
-        </select>
-      </label>
-      <label id="movie-name-row" class="number-row" hidden>File name
-        <input id="movie-name" type="text" aria-label="Movie file name" maxlength="100" placeholder="2027particles">
-      </label>
-      <p id="movie-background" hidden>Black background · Rec.709 SDR</p>
-      <label id="movie-project-row" class="check" title="Includes the complete editable scene, including muted emitters." hidden>
-        <input id="embed-movie-project" type="checkbox" checked> Embed project JSON
-      </label>
-      <label class="select-row" title="Render at a larger size, then downsample to 1920 × 1080.">Render scale
-        <select id="export-render-scale" aria-label="Render scale">
-          <option value="100">100%</option>
-          <option value="150">150% (supersampled)</option>
-        </select>
-      </label>
-      <label class="select-row" title="Maximum frames WebGPU can queue while waiting for pixels. Higher counts use more memory." hidden>GPU frames in flight
-        <select id="export-gpu-frames"></select>
-      </label>
-      <label class="select-row">DOF sampling
-        <select id="sequence-dof-sampling">
-          <option value="preview">Match preview</option>
-          <option value="full" selected>Export quality</option>
-          <option value="high">High DOF quality</option>
-        </select>
-      </label>
+      <div class="export-layout">
+        <figure id="export-monitor" hidden>
+          <canvas id="export-preview" width="240" height="135" aria-label="Latest rendered frame"></canvas>
+          <figcaption id="export-preview-frame"></figcaption>
+        </figure>
+        <div class="export-settings">
+          <fieldset id="export-range">
+            <legend>Frame range</legend>
+            <div class="export-range-row">
+              <label for="export-in">In</label>
+              <input id="export-in" type="range" min="1" max="500" value="1">
+              <input id="export-in-number" type="number" aria-label="In frame number" min="1" max="500" value="1" step="1">
+            </div>
+            <div class="export-range-row">
+              <label for="export-out">Out</label>
+              <input id="export-out" type="range" min="1" max="500" value="500">
+              <input id="export-out-number" type="number" aria-label="Out frame number" min="1" max="500" value="500" step="1">
+            </div>
+          </fieldset>
+          <label class="select-row">Format
+            <select id="export-format" aria-label="Export format">
+              <option value="png">PNG sequence</option>
+              <option value="cineform">CineForm MOV</option>
+            </select>
+          </label>
+          <label class="select-row">Background
+            <select id="export-background">
+              <option value="transparent">Transparent</option>
+              <option value="winter">Winter backdrop</option>
+              <option value="black">Black</option>
+            </select>
+          </label>
+          <label id="movie-name-row" class="number-row" hidden>File name
+            <input id="movie-name" type="text" aria-label="Movie file name" maxlength="100" placeholder="2027particles">
+          </label>
+          <p id="movie-background" hidden>Black background · Rec.709 SDR</p>
+          <label id="movie-project-row" class="check" title="Includes the complete editable scene, including muted emitters." hidden>
+            <input id="embed-movie-project" type="checkbox" checked> Embed project JSON
+          </label>
+          <label class="select-row" title="Render at a larger size, then downsample to 1920 × 1080.">Render scale
+            <select id="export-render-scale" aria-label="Render scale">
+              <option value="100">100%</option>
+              <option value="150">150% (supersampled)</option>
+            </select>
+          </label>
+          <label class="select-row" title="Maximum frames WebGPU can queue while waiting for pixels. Higher counts use more memory." hidden>GPU frames in flight
+            <select id="export-gpu-frames"></select>
+          </label>
+          <label class="select-row">DOF sampling
+            <select id="sequence-dof-sampling">
+              <option value="preview">Match preview</option>
+              <option value="full" selected>Export quality</option>
+              <option value="high">High DOF quality</option>
+            </select>
+          </label>
+        </div>
+      </div>
       <progress id="export-progress" max="500" value="0" hidden aria-label="Frames rendered"></progress>
       <p class="export-time">Export time <span id="export-time">—</span></p>
       <p id="export-status" role="status" hidden></p>

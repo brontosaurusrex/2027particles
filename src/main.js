@@ -13,6 +13,7 @@ import {
   renderArchive, renderPrintFrame, temporaryExport,
 } from './export.js';
 import { renderVectorFrame } from './export-svg.js';
+import { createExportPreview } from './export-preview.js';
 import { playExportChime, prepareExportChime } from './export-sound.js';
 import { mountBrightnessEditor } from './brightness-editor.js';
 import { mountProjectDraft } from './project-draft.js';
@@ -1234,7 +1235,9 @@ async function start() {
     timeline.max = frameCount;
     timelineLength.textContent = frameCount;
     $('timeline-rate').textContent = `${activeRate} fps`;
-    $('export-summary').textContent = `${frameCount} frames · ${WIDTH} × ${HEIGHT} · ${activeRate} fps`;
+    exportRange.firstFrame = Math.min(exportRange.firstFrame, durationFrames);
+    if (exportRange.lastFrame !== null) exportRange.lastFrame = Math.min(exportRange.lastFrame, durationFrames);
+    syncExportRange();
     const duration = frameCount / activeRate;
     ticks.forEach((tick, index) => {
       tick.textContent = `${Number((duration * index / (ticks.length - 1)).toFixed(3))}s`;
@@ -1331,6 +1334,14 @@ async function start() {
   const exportFormat = $('export-format');
   const exportRenderScale = $('export-render-scale');
   const exportGpuFrames = $('export-gpu-frames');
+  const exportRange = { firstFrame: 1, lastFrame: null };
+  const rangeFields = [
+    { key: 'firstFrame', slider: $('export-in'), number: $('export-in-number') },
+    { key: 'lastFrame', slider: $('export-out'), number: $('export-out-number') },
+  ];
+  const exportMonitor = $('export-monitor');
+  const previewExportFrame = createExportPreview($('export-preview'));
+  const exportPreviewFrame = $('export-preview-frame');
   const movieName = $('movie-name');
   const embedMovieProject = $('embed-movie-project');
   const projectFile = $('project-file');
@@ -1341,6 +1352,43 @@ async function start() {
     new Option(index + 1, index + 1)));
   exportGpuFrames.value = String(DEFAULT_EXPORT_GPU_FRAMES);
   exportGpuFrames.closest('label').hidden = view.isWebGL;
+
+  function activeExportRange() {
+    return {
+      firstFrame: frameAtRate(exportRange.firstFrame, activeRate),
+      lastFrame: exportRange.lastFrame === null ? frameCount : frameAtRate(exportRange.lastFrame, activeRate),
+    };
+  }
+
+  function syncExportRange() {
+    const range = activeExportRange();
+    for (const { key, slider, number } of rangeFields) {
+      slider.max = number.max = frameCount;
+      slider.value = number.value = range[key];
+    }
+    const count = range.lastFrame - range.firstFrame + 1;
+    $('export-summary').textContent = `${count} ${count === 1 ? 'frame' : 'frames'} · ${WIDTH} × ${HEIGHT} · ${activeRate} fps`;
+  }
+
+  for (const { key, slider, number } of rangeFields) {
+    const update = input => {
+      const { firstFrame, lastFrame } = activeExportRange();
+      const value = input.valueAsNumber;
+      if (Number.isFinite(value)) {
+        if (key === 'firstFrame') {
+          exportRange.firstFrame = simulationFrameAtRate(THREE.MathUtils.clamp(Math.round(value), 1, lastFrame), activeRate);
+        } else {
+          const out = THREE.MathUtils.clamp(Math.round(value), firstFrame, frameCount);
+          exportRange.lastFrame = out === frameCount ? null : Math.max(exportRange.firstFrame, simulationFrameAtRate(out, activeRate));
+        }
+      }
+      syncExportRange();
+    };
+    slider.addEventListener('input', () => update(slider));
+    number.addEventListener('change', () => update(number));
+    resetSliderOnRightClick(slider, () => key === 'firstFrame' ? 1 : frameCount);
+  }
+  syncExportRange();
 
   function syncExportFormat() {
     const movie = exportFormat.value === 'cineform';
@@ -1390,6 +1438,7 @@ async function start() {
       exportFormat: exportFormat.value,
       embedMovieProject: embedMovieProject.checked,
       exportRenderScale: Number(exportRenderScale.value),
+      exportRange,
       exportGpuFrames: Number(exportGpuFrames.value),
       printBackground: $('print-background').value,
       exportDofSampling: { print: printSampling.value, sequence: sequenceSampling.value },
@@ -1510,6 +1559,7 @@ async function start() {
     activeRate = project.editor.frameRate;
     frameRate.value = String(activeRate);
     durationFrames = project.playback.durationFrames;
+    Object.assign(exportRange, project.exportRange);
     syncTimeline();
     setMode(project.editor.mode);
     updatePlane();
@@ -1629,13 +1679,16 @@ async function start() {
     exporting = new AbortController();
     const signal = exporting.signal;
     const rate = activeRate;
-    const count = frameCount;
+    const { firstFrame, lastFrame } = activeExportRange();
+    const count = lastFrame - firstFrame + 1;
     const movie = exportFormat.value === 'cineform';
     $('start-export').disabled = true;
     exportFormat.disabled = movieName.disabled = embedMovieProject.disabled = true;
     $('close-export').textContent = 'Cancel';
     $('export-background').disabled = true;
     sequenceSampling.disabled = exportRenderScale.disabled = exportGpuFrames.disabled = true;
+    $('export-range').disabled = true;
+    exportMonitor.hidden = true;
     done.hidden = true;
     progress.value = 0;
     progress.max = count;
@@ -1656,6 +1709,7 @@ async function start() {
       const snapshot = {
         camera: camera.clone(), target: orbit.target.clone(), noiseSources: structuredClone(noiseSources),
         frameRate: rate,
+        firstFrame,
         frameCount: count,
         renderScale: Number(exportRenderScale.value),
         gpuFrames: Number(exportGpuFrames.value),
@@ -1690,9 +1744,18 @@ async function start() {
         progress.value = exported;
         exportStatus.textContent = `Exported ${exported} of ${count} frames`;
       };
+      let nextPreviewAt = 0;
+      const onFrame = previewExportFrame ? (image, frame) => {
+        const now = performance.now();
+        if (document.hidden || (frame !== lastFrame && now < nextPreviewAt)) return;
+        previewExportFrame(image);
+        exportPreviewFrame.textContent = `Frame ${frame}`;
+        exportMonitor.hidden = false;
+        nextPreviewAt = now + 500;
+      } : undefined;
       const file = movie
-        ? await (await import('./movie.js')).renderMovie(view, snapshot, destination, signal, onProgress, projectJSON)
-        : await renderArchive(view, snapshot, destination, signal, onProgress);
+        ? await (await import('./movie.js')).renderMovie(view, snapshot, destination, signal, onProgress, projectJSON, onFrame)
+        : await renderArchive(view, snapshot, destination, signal, onProgress, onFrame);
       if (file) {
         signal.throwIfAborted();
         downloadURL = URL.createObjectURL(file);
@@ -1722,6 +1785,7 @@ async function start() {
       $('close-export').textContent = 'Close';
       $('export-background').disabled = false;
       sequenceSampling.disabled = exportRenderScale.disabled = exportGpuFrames.disabled = false;
+      $('export-range').disabled = false;
       dirty = true;
     }
   });
@@ -1821,7 +1885,7 @@ function makeField(container, className, label) {
 function resetSliderOnRightClick(input, defaultValue) {
   input.addEventListener('contextmenu', event => {
     event.preventDefault();
-    input.value = defaultValue;
+    input.value = typeof defaultValue === 'function' ? defaultValue() : defaultValue;
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }
