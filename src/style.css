@@ -96,7 +96,14 @@ body:has(.viewport:fullscreen) :is(.toolbar, .timeline, .inspector) { visibility
 .time { font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
 .time span { display: block; font-size: .82rem; }
 #timeline-length { color: var(--gold); border: 0; padding: 0 .15rem; background: none; text-decoration: underline dotted; }
-.inspector { overflow: auto; background: var(--panel); border-left: 1px solid var(--line); scrollbar-width: thin; }
+.inspector { overflow: auto; background: var(--panel); border-left: 1px solid var(--line); }
+/* An explicit size keeps Chromium's scrollbar visible outside of hover. */
+.inspector::-webkit-scrollbar { width: 12px; height: 12px; background: var(--panel); }
+.inspector::-webkit-scrollbar-thumb { background: #727a90; border: 2px solid var(--panel); border-radius: 6px; }
+.inspector::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+@supports not selector(::-webkit-scrollbar) {
+  .inspector { scrollbar-width: thin; }
+}
 .inspector > details { border-bottom: 1px solid var(--line); }
 summary { padding: 13px 15px; font-weight: 650; }
 .section-body { padding: 0 15px 14px; }
