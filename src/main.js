@@ -1675,7 +1675,12 @@ async function start() {
       destination = movie ? await temporaryExport('mov') : await chooseDestination(filename);
       signal.throwIfAborted();
       const startedAt = performance.now();
-      updateTime = () => { exportTime.textContent = `${((performance.now() - startedAt) / 1000).toFixed(1)} s`; };
+      updateTime = () => {
+        const seconds = Math.floor((performance.now() - startedAt) / 1000);
+        const hours = Math.floor(seconds / 3600);
+        const minutes = Math.floor(seconds / 60) % 60;
+        exportTime.textContent = [hours, minutes, seconds % 60].map(value => String(value).padStart(2, '0')).join(':');
+      };
       updateTime();
       timeInterval = setInterval(updateTime, 250);
       progress.hidden = false;

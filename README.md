@@ -72,7 +72,7 @@ New scenes use Winter HDRI, rounded chip edges, metalness 1, roughness 0.05, and
 
 For PNG sequences and MOV, set **Render scale** to **150% (supersampled)** to render at 2880 × 1620 and downsample to 1920 × 1080. This can smooth fine edges on moving particles and trails at the cost of longer exports. The default is 100%.
 
-Animation exports overlap rendering with encoding and writing. The GPU frames in flight setting lets WebGPU keep 1–16 frames queued while waiting for pixels, with 2 as the default. Higher counts use more memory. The Export time row shows elapsed time during export and keeps the total visible when it finishes.
+Animation exports overlap rendering with encoding and writing. The GPU frames in flight setting lets WebGPU keep 1–16 frames queued while waiting for pixels, with 2 as the default. Higher counts use more memory. The Export time row shows elapsed time in `HH:MM:SS` during export and keeps the total visible when it finishes.
 The blur accumulation pass can skip empty parts of the frame during export when screen-space reflections are off.
 
 Rendered exports get a shared, per-browser number such as `2027particles_001.zip`. The number follows the existing project, frame, or emitter name. Individual images inside a PNG sequence keep their frame numbers.
