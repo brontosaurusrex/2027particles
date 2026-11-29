@@ -9,18 +9,9 @@
   <title>2027 Particles</title>
 </head>
 <body>
-  <header class="masthead">
-    <h1><span aria-hidden="true">✦</span> 2027 Particles</h1>
-    <span id="backend" role="status">Starting renderer…</span>
-    <div class="export-actions">
-      <button id="export-svg" type="button" title="Download the current frame as editable vector graphics" disabled>Export SVG frame</button>
-      <button id="export-print" type="button" title="Export the current frame as a transparent 3840 × 2160 PNG at 300 ppi" disabled>Print PNG</button>
-      <button id="export" class="primary" type="button" disabled>Export animation</button>
-    </div>
-  </header>
   <main>
     <section class="studio" aria-label="Particle editor">
-      <div class="toolbar" aria-label="Viewport tools">
+      <div class="toolbar" role="group" aria-label="Editor tools">
         <div class="tools">
           <button type="button" data-mode="orbit" aria-pressed="true">Orbit</button>
           <button type="button" data-mode="move" aria-pressed="false">Move</button>
@@ -45,12 +36,17 @@
         <label class="plane offset">Offset <input id="plane-offset" type="number" value="0" min="-12" max="12" step="0.25"></label>
         <button id="reset-view" type="button">Reset view</button>
         <button id="fullscreen" type="button" aria-pressed="false" title="Fullscreen preview. Space to play or pause, Escape to exit.">Fullscreen</button>
-        <div class="project-actions">
+        <div class="project-actions" role="group" aria-label="Project actions">
           <button id="save-project" type="button" disabled>Save project</button>
           <button id="load-project" type="button" disabled>Load project</button>
           <button id="share-project" type="button" disabled>Copy share link</button>
           <button id="project-slots" type="button" disabled>Project slots</button>
           <input id="project-file" type="file" accept=".json,application/json" hidden>
+        </div>
+        <div class="export-actions" role="group" aria-label="Export actions">
+          <button id="export-svg" type="button" title="Download the current frame as editable vector graphics" disabled>Export SVG frame</button>
+          <button id="export-print" type="button" title="Export the current frame as a transparent 3840 × 2160 PNG at 300 ppi" disabled>Print PNG</button>
+          <button id="export" class="primary" type="button" disabled>Export animation</button>
         </div>
         <span id="project-status" role="status" hidden></span>
       </div>
@@ -83,7 +79,7 @@
     </section>
     <aside class="inspector" aria-label="Scene controls">
       <details open>
-        <summary>Emitters</summary>
+        <summary>Emitters <span id="backend" role="status">Starting renderer…</span></summary>
         <div class="section-body">
           <label class="select-row">Selected <select id="emitters" aria-label="Selected emitter"></select></label>
           <div id="emitter-controls">
