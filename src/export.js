@@ -10,6 +10,37 @@ const PRINT_WIDTH = WIDTH * 2;
 const PRINT_HEIGHT = HEIGHT * 2;
 const PRINT_PPI = 300;
 
+export async function numberedExportName(filename) {
+  let database;
+  let suffix;
+  try {
+    database = await new Promise((resolve, reject) => {
+      const open = indexedDB.open('2027particles-export-names', 1);
+      open.onupgradeneeded = () => open.result.createObjectStore('numbers', { autoIncrement: true });
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    const number = await new Promise((resolve, reject) => {
+      const transaction = database.transaction('numbers', 'readwrite');
+      const numbers = transaction.objectStore('numbers');
+      const entry = numbers.add(null);
+      // IndexedDB keeps advancing the key generator even after a row is deleted.
+      entry.onsuccess = () => numbers.delete(entry.result);
+      transaction.oncomplete = () => resolve(entry.result);
+      transaction.onabort = () => reject(transaction.error);
+    });
+    suffix = String(number).padStart(3, '0');
+  } catch {
+    // Keep export available when this browser blocks persistent storage.
+    const random = crypto.getRandomValues(new Uint32Array(1))[0].toString(36);
+    suffix = `${Date.now()}-${random}`;
+  } finally {
+    database?.close();
+  }
+  const extension = filename.lastIndexOf('.');
+  return `${filename.slice(0, extension)}_${suffix}${filename.slice(extension)}`;
+}
+
 function exportSampling(snapshot) {
   if (!(snapshot.effects.depth > 0 || snapshot.effects.noise?.depth?.amount)) return { sampleCount: 16 };
   const sampleCount = snapshot.dofSamples ?? FULL_DOF_SAMPLES;

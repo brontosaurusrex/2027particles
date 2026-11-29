@@ -69,6 +69,8 @@ For PNG sequences and MOV, set **Render scale** to **150% (supersampled)** to re
 Animation exports overlap rendering with encoding and writing. The GPU frames in flight setting lets WebGPU keep 1–16 frames queued while waiting for pixels, with 2 as the default. Higher counts use more memory. The Export time row shows elapsed time during export and keeps the total visible when it finishes.
 The blur accumulation pass can skip empty parts of the frame during export when screen-space reflections are off.
 
+Rendered exports get a shared, per-browser number such as `2027particles_001.zip`. The number follows the existing project, frame, or emitter name. Individual images inside a PNG sequence keep their frame numbers.
+
 Increase Air drag under Forces to slow particles throughout their flight and keep wind and turbulence from carrying them as far.
 
 The 25–200 mm full-frame focal length control moves the camera along its viewing axis to keep the orbit target at the same apparent size. Focus distance sets the sharp plane independently of the camera position. Depth of field softens particles away from that plane.

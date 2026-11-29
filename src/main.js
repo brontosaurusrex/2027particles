@@ -8,7 +8,8 @@ import {
   polygonFaces, positionOnStroke, primitivePoints, simulationFrameAtRate, strokeDuration, strokePath, validateStroke,
 } from './simulation.js';
 import {
-  ARCHIVE_NAME, FULL_DOF_SAMPLES, HIGH_DOF_SAMPLES, chooseDestination, discardDestination, renderArchive, renderPrintFrame, temporaryExport,
+  ARCHIVE_NAME, FULL_DOF_SAMPLES, HIGH_DOF_SAMPLES, chooseDestination, discardDestination, numberedExportName,
+  renderArchive, renderPrintFrame, temporaryExport,
 } from './export.js';
 import { renderVectorFrame } from './export-svg.js';
 import { mountBrightnessEditor } from './brightness-editor.js';
@@ -1350,14 +1351,15 @@ async function start() {
     return `frame_${String(frameNumber).padStart(4, '0')}${emitterFileSuffix(visibleIds)}`;
   }
 
-  $('export-svg').addEventListener('click', () => {
+  $('export-svg').addEventListener('click', async () => {
     if (exporting) return;
     try {
       const simulationFrame = simulationFrameAtRate(frame, activeRate);
       const animatedCamera = view.frameCamera(simulation, camera, effects, simulationFrame, orbit.target);
       const styledEffects = view.frameEffects(simulation, effects, simulationFrame);
       const svg = renderVectorFrame(view, simulation, simulationFrame, animatedCamera, styledEffects, frame);
-      downloadFile(svg, 'image/svg+xml', `${frameExportName(frame, simulation.visibleEmitterIds)}.svg`);
+      const filename = await numberedExportName(`${frameExportName(frame, simulation.visibleEmitterIds)}.svg`);
+      downloadFile(svg, 'image/svg+xml', filename);
     } catch (error) {
       $('hint').textContent = 'Could not export this frame as SVG.';
       console.error(error);
@@ -1391,10 +1393,12 @@ async function start() {
       emitters: structuredClone(emitters),
       visibleEmitterIds: visibleEmitterIds(),
     };
-    const filename = `${frameExportName(frameNumber, snapshot.visibleEmitterIds)}_print.png`;
+    const baseName = `${frameExportName(frameNumber, snapshot.visibleEmitterIds)}_print.png`;
     $('export-svg').disabled = $('export').disabled = true;
     printButton.textContent = 'Cancel print';
     try {
+      const filename = await numberedExportName(baseName);
+      signal.throwIfAborted();
       const png = await renderPrintFrame(view, snapshot, signal, (completed, total) => {
         printButton.textContent = `Cancel print (${completed}/${total})`;
       });
@@ -1475,8 +1479,10 @@ async function start() {
         black: $('export-background').value === 'black',
       };
       const suffix = emitterFileSuffix(snapshot.visibleEmitterIds);
-      const filename = movie ? `${movieFileStem(movieName.value)}${suffix}_cineform.mov`
+      const baseName = movie ? `${movieFileStem(movieName.value)}${suffix}_cineform.mov`
         : ARCHIVE_NAME.replace('.zip', `${suffix}.zip`);
+      const filename = await numberedExportName(baseName);
+      signal.throwIfAborted();
       destination = movie ? await temporaryExport('mov') : await chooseDestination(filename);
       signal.throwIfAborted();
       const startedAt = performance.now();
