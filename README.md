@@ -101,7 +101,7 @@ Enable **Screen-space reflections (SSR)** to add reflections of nearby visible c
 
 Export animation also offers **CineForm MOV** at 1920 × 1080 with a black background and Rec.709 SDR color. The browser encodes the movie locally and starts the download when it is ready. **Download MOV** is available as a fallback. The movie file name starts with the loaded or saved slot name and can be edited before export. Existing projects with ProRes selected open with CineForm selected. Black PNGs use the same composition as Preview on black and carry an sRGB tag.
 
-Turn on **Embed project JSON** in the CineForm exporter to put the complete editable scene, including muted emitters, in the MOV. Use **Load project** and select that MOV to reopen the scene. Keep the original export if you want to recover the project after editing or re-encoding the video, since other tools can drop the attachment.
+The CineForm exporter embeds the complete editable scene by default, including muted emitters. Clear **Embed project JSON** to export a video without the scene. Use **Load project** and select the original MOV to reopen the scene. Other tools can drop the attachment when editing or re-encoding the video.
 
 The MOV encoder uses [FFmpeg 7.1.2](https://ffmpeg.org/releases/ffmpeg-7.1.2.tar.xz) under the [LGPL](public/video/FFmpeg-LGPL-2.1.txt). Rebuild the browser module with Emscripten 4.0.20 and `scripts/build-movie-encoder.sh`.
 
