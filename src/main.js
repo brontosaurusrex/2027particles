@@ -682,7 +682,7 @@ async function start() {
       ['Rotation speed', 'rotationSpeed', 0, 360, 1, '°/s'],
       ['Rotation variation', 'rotationVariation', 0, 100, 1, '%'],
       ['Split chance', 'splitChance', 0, 100, 1, '%'],
-      ['Burst size variation', 'burstSizeVariation', 0, 100, 1, '%', 'Each split makes six sparks at 0%, or six to nine at 100%.'],
+      ['Burst size variation', 'burstSizeVariation', 0, 100, 1, '%', 'Six sparks at 0%. At 100%, bursts expand farther in 3D and make 16–32 sparks when space allows.'],
       ['Trail length', 'trail', 0, MAX_TRAIL_MS, 10, ' ms'],
       ['Trail width', 'trailWidth', 0, 300, 1, '%'],
       ['Trail length variation', 'trailLengthVariation', 0, 100, 1, '%'],

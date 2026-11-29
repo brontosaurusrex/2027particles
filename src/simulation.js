@@ -28,6 +28,8 @@ const DEFAULT_ROTATION_SPEED = 180;
 const DEFAULT_ROTATION_VARIATION = 50;
 const DEFAULT_LIFETIME_VARIATION = 28;
 const BURST_SIZE = 6;
+const HIGH_VARIATION_BURST_MIN = 16;
+const HIGH_VARIATION_BURST_MAX = 32;
 const BURST_GLINT_BOOST = 0.7 / 0.46;
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 
@@ -314,21 +316,35 @@ export class Simulation {
     while (this.frame < frame) this.step();
   }
 
-  burst(parent, birth) {
-    const { burstCount } = parent;
+  burst(parent, birth, burstCount) {
+    const variation = parent.burstVariation;
     const random = this.fragmentRandom;
     const offset = TAU * random();
     const colorOffset = random();
     const shapes = this.shapeChoices.filter(shape => shape !== parent.shape);
+    let remainingShapes = [...shapes];
+    let orientation;
+    if (variation > 0) {
+      // Rotate the sample pattern so successive bursts point in different directions.
+      const z = 2 * random() - 1;
+      const angle = TAU * random();
+      const radius = Math.sqrt(1 - z * z);
+      const axis = new Vector3(radius * Math.cos(angle), radius * Math.sin(angle), z);
+      orientation = new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), axis);
+    }
+    const expansion = 1 + variation;
+    const carry = 0.5 - 0.15 * variation;
     const spin = Math.hypot(...parent.spin);
     const glintChance = Math.min(1, parent.glintChance * BURST_GLINT_BOOST);
     for (let index = 0; index < burstCount; index++) {
       const z = (2 * (index + 0.5)) / burstCount - 1;
       const radius = Math.sqrt(1 - z * z);
       const angle = offset + index * GOLDEN_ANGLE;
-      const [shape = parent.shape] = shapes.splice(Math.floor(random() * shapes.length), 1);
-      const velocity = new Vector3(radius * Math.cos(angle), radius * Math.sin(angle), z)
-        .multiplyScalar(0.75 * (1.8 + 1.6 * random())).addScaledVector(parent.velocity, 0.5);
+      if (!remainingShapes.length) remainingShapes = [...shapes];
+      const [shape = parent.shape] = remainingShapes.splice(Math.floor(random() * remainingShapes.length), 1);
+      const velocity = new Vector3(radius * Math.cos(angle), radius * Math.sin(angle), z);
+      if (orientation) velocity.applyQuaternion(orientation);
+      velocity.multiplyScalar(0.75 * (1.8 + 1.6 * random()) * expansion).addScaledVector(parent.velocity, carry);
       this.particles.push({
         birth, death: birth + 0.4 + 0.35 * random(),
         emitterId: parent.emitterId,
@@ -411,7 +427,8 @@ export class Simulation {
       const brightnessVariation = (emitter.brightnessVariation ?? 0) / 100;
       const glintChance = (emitter.sparkleAmount ?? 0) / 100;
       const burstSizeVariation = (emitter.burstSizeVariation ?? 0) / 100;
-      const maxBurstCount = BURST_SIZE + Math.round(3 * burstSizeVariation);
+      const minBurstCount = Math.round(MathUtils.lerp(BURST_SIZE, HIGH_VARIATION_BURST_MIN, burstSizeVariation));
+      const maxBurstCount = Math.round(MathUtils.lerp(BURST_SIZE, HIGH_VARIATION_BURST_MAX, burstSizeVariation));
       for (let i = firstBirth; i <= last && this.particles.length < CAPACITY; i++) {
         const scheduled = animatedRate ? start + (i - 0.5 - countAtStart) / emitter.rate : (i - 0.5) / emitter.rate;
         // Use the final regular birth or the middle of the last interval so the tip renders in the last frame.
@@ -448,7 +465,8 @@ export class Simulation {
           birth,
           death: birth + lifetime,
           burstAt: splits ? birth + splitAge : Infinity,
-          burstCount: splits ? BURST_SIZE + Math.floor(this.burstCountRandom() * (maxBurstCount - BURST_SIZE + 1)) : 0,
+          burstCount: splits ? minBurstCount + Math.floor(this.burstCountRandom() * (maxBurstCount - minBurstCount + 1)) : 0,
+          burstVariation: burstSizeVariation,
           brightness: emitter.brightness ?? DEFAULT_BRIGHTNESS,
           brightnessVariation,
           brightnessScale: 1 + (2 * this.brightnessRandom() - 1) * brightnessVariation,
@@ -489,7 +507,8 @@ export class Simulation {
     for (const particle of this.particles) {
       const { position, previous, velocity, birth, phase } = particle;
       const dueToBurst = particle.burstAt <= end;
-      const canBurst = dueToBurst && this.particles.length <= CAPACITY - particle.burstCount;
+      const burstCount = dueToBurst ? Math.min(particle.burstCount, CAPACITY - this.particles.length) : 0;
+      const canBurst = burstCount >= BURST_SIZE;
       if (dueToBurst && !canBurst) particle.burstAt = Infinity;
       const sampleTime = Math.max(start, birth);
       const duration = (canBurst ? particle.burstAt : end) - sampleTime;
@@ -510,7 +529,7 @@ export class Simulation {
       if (canBurst) {
         particle.lifetime = particle.death - birth;
         particle.death = particle.burstAt;
-        this.burst(particle, particle.burstAt);
+        this.burst(particle, particle.burstAt, burstCount);
       }
     }
   }

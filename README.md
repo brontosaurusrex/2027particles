@@ -46,7 +46,7 @@ Particle trails take their rotation speed from the head particle. The rate falls
 
 Lifetime variation gives particles a spread around the selected Lifetime. At 0%, particles have the same starting lifetime. The 28% default preserves the original spread.
 
-Split chance gives each particle a chance to burst once partway through its life. Burst size variation changes how many sparks it produces, from six sparks at 0% variation to a random count between six and nine at 100%. Burst sparks use the emitter palette and hue variation.
+Split chance gives each particle a chance to burst once partway through its life. Burst size variation increases the spread in 3D and raises the spark count from six at 0% to a random 16–32 at 100% when the particle pool has room. Burst sparks use the emitter palette and hue variation.
 
 Chip size can be set from 0.001 to 0.3. Size variation controls the spread around that size. Set it to 0% for equal-sized chips, 100% for the default mix, or up to 150% for a wider mix.
 
