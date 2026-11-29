@@ -910,6 +910,7 @@ async function start() {
   }
 
   function pause() {
+    if (playing) dirty = true;
     playing = false;
     $('play').textContent = 'Play';
   }
