@@ -225,6 +225,12 @@
         <input id="movie-name" type="text" aria-label="Movie file name" maxlength="100" placeholder="2027particles">
       </label>
       <p id="movie-background" hidden>Black background · Rec.709 SDR</p>
+      <label class="select-row" title="Render at a larger size, then downsample to 1920 × 1080.">Render scale
+        <select id="export-render-scale" aria-label="Render scale">
+          <option value="100">100%</option>
+          <option value="150">150% (supersampled)</option>
+        </select>
+      </label>
       <label class="select-row">DOF sampling
         <select id="sequence-dof-sampling">
           <option value="preview">Match preview</option>

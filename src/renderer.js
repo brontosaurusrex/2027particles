@@ -13,6 +13,7 @@ import { brightnessAt, DEFAULT_BRIGHTNESS } from './lifetime.js';
 
 export const WIDTH = 1920;
 export const HEIGHT = 1080;
+export const ANIMATION_SUPERSAMPLE = 1.5;
 const GOLD = [0xffa320, 0xffc642, 0xffd272, 0xf6a741, 0xffe39b].map(value => new THREE.Color(value));
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 const REFLECTION_LAYER = 1;
@@ -41,6 +42,17 @@ function compositeQuad(fragment) {
   material.setValues({ depthTest: false, depthWrite: false });
   material.fragmentNode = fragment;
   return new THREE.QuadMesh(material);
+}
+
+function resolveSupersampled(source) {
+  const outputSize = vec2(WIDTH, HEIGHT);
+  const scale = ANIMATION_SUPERSAMPLE;
+  const start = uv().mul(outputSize).floor().mul(scale);
+  // At 3:2 each footprint overlaps two texels per axis. Position the bilinear
+  // sample so its four weights equal those areas, in linear premultiplied RGBA.
+  const secondWeight = start.fract().add(scale - 1).div(scale);
+  const sampleUV = start.floor().add(0.5).add(secondWeight).div(outputSize.mul(scale));
+  return source.sample(sampleUV);
 }
 
 export async function createRenderer(stage, forceWebGL) {
@@ -131,7 +143,13 @@ class ParticleRenderer {
     exposureMaterial.fragmentNode = texture(this.samples.texture).mul(this.weight);
     this.exposurePass = new THREE.QuadMesh(exposureMaterial);
     this.backdropMode = uniform(0);
-    const sceneColor = texture(this.accumulation.texture);
+    this.composite = this.createComposite(texture(this.accumulation.texture));
+    this.referenceDarkening = uniform(0);
+
+    this.skyKey = '';
+  }
+
+  createComposite(sceneColor) {
     const distance = uv().sub(0.5).length().mul(1.4).clamp(0, 1);
     const studio = mix(uniform(new THREE.Color(0x2c2532)), uniform(new THREE.Color(0x10141e)), distance);
     const sky = texture(this.sky.texture).rgb;
@@ -143,10 +161,7 @@ class ParticleRenderer {
     const displayColor = renderOutput(vec4(linear, mix(alpha, 1, opaque)), THREE.ACESFilmicToneMapping, THREE.SRGBColorSpace);
     // PNG stores straight RGB and alpha. The transparent branch has already divided out alpha.
     displayColor.premultipliedAlpha = false;
-    this.composite = compositeQuad(displayColor);
-    this.referenceDarkening = uniform(0);
-
-    this.skyKey = '';
+    return compositeQuad(displayColor);
   }
 
   createReflectionPass() {
@@ -409,7 +424,7 @@ class ParticleRenderer {
   draw(simulation, frame, camera, settings, width, height, options) {
     const { renderer, samples, accumulation, sky, output } = this;
     const { exporting, sampleCount, backdrop, black, overlay, updateOverlay, showReference, target, frameRate = FPS,
-      fastTrails = false } = options;
+      fastTrails = false, supersampled = false } = options;
     camera = this.frameCamera(simulation, camera, settings, frame, target);
     settings = this.frameEffects(simulation, settings, frame);
     this.setLighting(settings.lighting);
@@ -429,7 +444,8 @@ class ParticleRenderer {
     samples.setSize(width, height);
     reflectionPass?.surface.setSize(width, height);
     accumulation.setSize(width, height);
-    output.setSize(exporting ? width : 1, exporting ? height : 1);
+    if (exporting) output.setSize(supersampled ? WIDTH : width, supersampled ? HEIGHT : height);
+    else output.setSize(1, 1);
     if (camera.coordinateSystem !== renderer.coordinateSystem) {
       camera.coordinateSystem = renderer.coordinateSystem;
       camera.updateProjectionMatrix();
@@ -478,7 +494,10 @@ class ParticleRenderer {
     renderer.autoClear = true;
     renderer.setRenderTarget(exporting ? output : null);
     this.backdropMode.value = black ? 3 : showBackdrop ? 2 : Number(!exporting);
-    (reference?.quad ?? this.composite).render(renderer);
+    const composite = exporting && supersampled
+      ? (this.supersampledComposite ??= this.createComposite(resolveSupersampled(texture(accumulation.texture))))
+      : this.composite;
+    (reference?.quad ?? composite).render(renderer);
     if (overlay) {
       updateOverlay?.();
       renderer.autoClear = false;

@@ -61,6 +61,8 @@ Print PNG renders the current frame as a 3840 × 2160 PNG with a transparent or 
 
 When depth of field is enabled, export dialogs let you match the sample count of the last displayed preview frame or choose Export quality at 24 samples.
 
+For PNG sequences and MOV, set **Render scale** to **150% (supersampled)** to render at 2880 × 1620 and downsample to 1920 × 1080. This can smooth fine edges on moving particles and trails at the cost of longer exports. The default is 100%.
+
 Increase Air drag under Forces to slow particles throughout their flight and keep wind and turbulence from carrying them as far.
 
 The 25–200 mm full-frame focal length control moves the camera along its viewing axis to keep the orbit target at the same apparent size. Focus distance sets the sharp plane independently of the camera position. Depth of field softens particles away from that plane.

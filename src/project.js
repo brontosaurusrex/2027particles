@@ -188,6 +188,7 @@ export function decodeProject(contents) {
     },
     exportBackground: choice(project.exportBackground, ['transparent', 'winter', 'black'], 'export background'),
     exportFormat: choice(project.exportFormat ?? 'png', ['png', 'prores', 'cineform'], 'export format'),
+    exportRenderScale: choice(project.exportRenderScale ?? 100, [100, 150], 'export render scale'),
     printBackground: choice(project.printBackground ?? 'transparent', ['transparent', 'black'], 'print background'),
     exportDofSampling: {
       print: choice(sampling.print ?? 'full', ['preview', 'full'], 'print DOF sampling'),

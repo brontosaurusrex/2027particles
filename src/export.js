@@ -1,6 +1,6 @@
 import { BlobReader, ZipWriter } from '@zip.js/zip.js';
 import { Simulation, simulationFrameAtRate } from './simulation.js';
-import { WIDTH, HEIGHT } from './renderer.js';
+import { ANIMATION_SUPERSAMPLE, WIDTH, HEIGHT } from './renderer.js';
 
 export const ARCHIVE_NAME = '2027particles.zip';
 export const FULL_DOF_SAMPLES = 24;
@@ -118,10 +118,12 @@ export async function renderFrames(view, snapshot, signal, receive, onProgress) 
   const simulation = new Simulation(snapshot.forces, snapshot.emitters, view.particleShapes, snapshot.visibleEmitterIds, snapshot.noiseSources);
   const { frameCount, frameRate } = snapshot;
   const sampleCount = exportSamples(snapshot);
+  const supersampled = snapshot.renderScale === 150;
+  const scale = supersampled ? ANIMATION_SUPERSAMPLE : 1;
   for (let frame = 1; frame <= frameCount; frame++) {
     signal.throwIfAborted();
-    view.draw(simulation, simulationFrameAtRate(frame, frameRate), snapshot.camera, snapshot.effects, WIDTH, HEIGHT, {
-      exporting: true, sampleCount, frameRate, target: snapshot.target, backdrop: snapshot.winter ? 'winter' : undefined,
+    view.draw(simulation, simulationFrameAtRate(frame, frameRate), snapshot.camera, snapshot.effects, WIDTH * scale, HEIGHT * scale, {
+      exporting: true, supersampled, sampleCount, frameRate, target: snapshot.target, backdrop: snapshot.winter ? 'winter' : undefined,
       black: snapshot.black,
     });
     const image = await view.readImage();

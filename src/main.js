@@ -1150,6 +1150,7 @@ async function start() {
   const printButton = $('export-print');
   const exportBackground = $('export-background');
   const exportFormat = $('export-format');
+  const exportRenderScale = $('export-render-scale');
   const movieName = $('movie-name');
   const projectFile = $('project-file');
   const projectStatus = $('project-status');
@@ -1197,6 +1198,7 @@ async function start() {
       playback: { frame: simulationFrameAtRate(frame, activeRate), durationFrames, playing, loop: loop.checked },
       exportBackground: exportBackground.value,
       exportFormat: exportFormat.value,
+      exportRenderScale: Number(exportRenderScale.value),
       printBackground: $('print-background').value,
       exportDofSampling: { print: printSampling.value, sequence: sequenceSampling.value },
     };
@@ -1277,6 +1279,7 @@ async function start() {
     $('black-preview').checked = black;
     exportBackground.value = project.exportBackground;
     exportFormat.value = project.exportFormat;
+    exportRenderScale.value = String(project.exportRenderScale);
     syncExportFormat();
     $('print-background').value = project.printBackground;
     printSampling.value = project.exportDofSampling.print;
@@ -1411,7 +1414,7 @@ async function start() {
     exportFormat.disabled = movieName.disabled = true;
     $('close-export').textContent = 'Cancel';
     $('export-background').disabled = true;
-    sequenceSampling.disabled = true;
+    sequenceSampling.disabled = exportRenderScale.disabled = true;
     done.hidden = true;
     progress.value = 0;
     progress.max = count;
@@ -1429,6 +1432,7 @@ async function start() {
         camera: camera.clone(), target: orbit.target.clone(), noiseSources: structuredClone(noiseSources),
         frameRate: rate,
         frameCount: count,
+        renderScale: Number(exportRenderScale.value),
         effects: { ...effects },
         dofSamples: chosenDofSamples(sequenceSampling),
         forces: structuredClone(forces),
@@ -1477,7 +1481,7 @@ async function start() {
       exportFormat.disabled = movieName.disabled = false;
       $('close-export').textContent = 'Close';
       $('export-background').disabled = false;
-      sequenceSampling.disabled = false;
+      sequenceSampling.disabled = exportRenderScale.disabled = false;
       dirty = true;
     }
   });
