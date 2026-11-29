@@ -1744,6 +1744,7 @@ async function start() {
         progress.value = exported;
         exportStatus.textContent = `Exported ${exported} of ${count} frames`;
       };
+      const previewInterval = movie ? 10_000 : 500;
       let nextPreviewAt = 0;
       const onFrame = previewExportFrame ? (image, frame) => {
         const now = performance.now();
@@ -1751,7 +1752,7 @@ async function start() {
         previewExportFrame(image);
         exportPreviewFrame.textContent = `Frame ${frame}`;
         exportMonitor.hidden = false;
-        nextPreviewAt = now + 500;
+        nextPreviewAt = now + previewInterval;
       } : undefined;
       const file = movie
         ? await (await import('./movie.js')).renderMovie(view, snapshot, destination, signal, onProgress, projectJSON, onFrame)
