@@ -27,6 +27,7 @@ button:disabled { opacity: .55; cursor: default; }
 input[type=range], input[type=checkbox], progress { accent-color: var(--gold); }
 .primary { background: var(--gold); border-color: var(--gold); color: #291c0c; font-weight: 650; text-decoration: none; }
 [hidden] { display: none !important; }
+.file-actions { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; }
 .export-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-inline-start: auto; }
 .project-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 .reference-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
