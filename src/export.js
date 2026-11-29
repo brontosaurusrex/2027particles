@@ -4,12 +4,17 @@ import { ANIMATION_SUPERSAMPLE, WIDTH, HEIGHT } from './renderer.js';
 
 export const ARCHIVE_NAME = '2027particles.zip';
 export const FULL_DOF_SAMPLES = 24;
+export const HIGH_DOF_SAMPLES = FULL_DOF_SAMPLES * 2;
 const PRINT_WIDTH = WIDTH * 2;
 const PRINT_HEIGHT = HEIGHT * 2;
 const PRINT_PPI = 300;
 
-function exportSamples(snapshot) {
-  return (snapshot.effects.depth > 0 || snapshot.effects.noise?.depth?.amount) ? (snapshot.dofSamples ?? FULL_DOF_SAMPLES) : 16;
+function exportSampling(snapshot) {
+  if (!(snapshot.effects.depth > 0 || snapshot.effects.noise?.depth?.amount)) return { sampleCount: 16 };
+  const sampleCount = snapshot.dofSamples ?? FULL_DOF_SAMPLES;
+  return sampleCount === HIGH_DOF_SAMPLES
+    ? { sampleCount: FULL_DOF_SAMPLES, lensSamplesPerTime: 2 }
+    : { sampleCount };
 }
 
 export async function renderPrintFrame(view, snapshot, signal, onProgress) {
@@ -22,14 +27,14 @@ export async function renderPrintFrame(view, snapshot, signal, onProgress) {
   const width = fullFrame ? PRINT_WIDTH : WIDTH;
   const height = fullFrame ? PRINT_HEIGHT : HEIGHT;
   const tileCount = PRINT_WIDTH * PRINT_HEIGHT / (width * height);
-  const sampleCount = exportSamples(snapshot);
+  const sampling = exportSampling(snapshot);
   let completed = 0;
   for (let y = 0; y < PRINT_HEIGHT; y += height) {
     for (let x = 0; x < PRINT_WIDTH; x += width) {
       signal.throwIfAborted();
       camera.setViewOffset(PRINT_WIDTH, PRINT_HEIGHT, x, y, width, height);
       view.draw(simulation, snapshot.frame, camera, snapshot.effects, width, height, {
-        exporting: true, sampleCount, black: snapshot.black, frameRate: snapshot.frameRate, target: snapshot.target,
+        exporting: true, ...sampling, black: snapshot.black, frameRate: snapshot.frameRate, target: snapshot.target,
       });
       const tile = await view.readImage();
       signal.throwIfAborted();
@@ -117,7 +122,7 @@ export async function discardDestination(destination) {
 export async function renderFrames(view, snapshot, signal, receive, onProgress) {
   const simulation = new Simulation(snapshot.forces, snapshot.emitters, view.particleShapes, snapshot.visibleEmitterIds, snapshot.noiseSources);
   const { frameCount, frameRate } = snapshot;
-  const sampleCount = exportSamples(snapshot);
+  const sampling = exportSampling(snapshot);
   const supersampled = snapshot.renderScale === 150;
   const scale = supersampled ? ANIMATION_SUPERSAMPLE : 1;
   let pendingWrite = Promise.resolve();
@@ -125,7 +130,7 @@ export async function renderFrames(view, snapshot, signal, receive, onProgress) 
     for (let frame = 1; frame <= frameCount; frame++) {
       signal.throwIfAborted();
       view.draw(simulation, simulationFrameAtRate(frame, frameRate), snapshot.camera, snapshot.effects, WIDTH * scale, HEIGHT * scale, {
-        exporting: true, supersampled, sampleCount, frameRate, target: snapshot.target, backdrop: snapshot.winter ? 'winter' : undefined,
+        exporting: true, supersampled, ...sampling, frameRate, target: snapshot.target, backdrop: snapshot.winter ? 'winter' : undefined,
         black: snapshot.black,
       });
       const image = await view.readImage();

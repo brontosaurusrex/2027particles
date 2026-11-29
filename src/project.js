@@ -192,8 +192,8 @@ export function decodeProject(contents) {
     exportRenderScale: choice(project.exportRenderScale ?? 100, [100, 150], 'export render scale'),
     printBackground: choice(project.printBackground ?? 'transparent', ['transparent', 'black'], 'print background'),
     exportDofSampling: {
-      print: choice(sampling.print ?? 'full', ['preview', 'full'], 'print DOF sampling'),
-      sequence: choice(sampling.sequence ?? 'full', ['preview', 'full'], 'sequence DOF sampling'),
+      print: choice(sampling.print ?? 'full', ['preview', 'full', 'high'], 'print DOF sampling'),
+      sequence: choice(sampling.sequence ?? 'full', ['preview', 'full', 'high'], 'sequence DOF sampling'),
     },
   };
 }

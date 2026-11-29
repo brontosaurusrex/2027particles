@@ -440,7 +440,7 @@ class ParticleRenderer {
   draw(simulation, frame, camera, settings, width, height, options) {
     const { renderer, samples, accumulation, sky, output } = this;
     const { exporting, sampleCount, backdrop, black, overlay, updateOverlay, showReference, target, frameRate = FPS,
-      fastTrails = false, supersampled = false } = options;
+      fastTrails = false, supersampled = false, lensSamplesPerTime = 1 } = options;
     camera = this.frameCamera(simulation, camera, settings, frame, target);
     settings = this.frameEffects(simulation, settings, frame);
     this.setLighting(settings.lighting);
@@ -450,7 +450,9 @@ class ParticleRenderer {
     const showBackdrop = environment && !black && !reference;
     const reflectionPass = settings.ssr && this.supportsSSR
       ? (this.reflectionPass ??= this.createReflectionPass()) : null;
-    const count = settings.depth || settings.shutter ? sampleCount : 1;
+    const timeCount = settings.depth || settings.shutter ? sampleCount : 1;
+    const lensPasses = settings.depth ? lensSamplesPerTime : 1;
+    const count = timeCount * lensPasses;
     const bounds = exporting && count > 1 && !reflectionPass ? this.exposureBounds : null;
     const focus = Math.max(camera.near * 2, settings.focus);
     const aperture = focus * settings.depth * 0.007;
@@ -491,12 +493,15 @@ class ParticleRenderer {
     renderer.clear();
     this.weight.value = 1 / count;
     for (let index = 0; index < count; index++) {
-      const temporalIndex = exposure > STEP ? count - 1 - index : index;
-      const fraction = (temporalIndex + 0.5) / count;
+      const timeIndex = Math.floor(index / lensPasses);
+      const temporalIndex = exposure > STEP ? timeCount - 1 - timeIndex : timeIndex;
+      const fraction = (temporalIndex + 0.5) / timeCount;
       const time = frame * STEP - exposure * fraction;
       if (exposure > STEP) simulation.seek(Math.max(1, Math.ceil(time / STEP)));
-      const radius = count === 1 ? 0 : Math.sqrt(((index * (count - 1)) % count + 0.5) / count);
-      const sampled = this.setLensSample(camera, focus, aperture, radius, index * GOLDEN_ANGLE);
+      // Pair positions from different parts of the aperture at the same shutter time.
+      const lensIndex = timeIndex + index % lensPasses * timeCount;
+      const radius = count === 1 ? 0 : Math.sqrt(((lensIndex * (count - 1)) % count + 0.5) / count);
+      const sampled = this.setLensSample(camera, focus, aperture, radius, lensIndex * GOLDEN_ANGLE);
       this.updateInstances(simulation, time, sampled, settings, width, height, !exporting && fastTrails, bounds);
       if (bounds && !bounds.restrict(accumulation, sampled)) continue;
       const reflections = reflectionPass && this.finish.metalness.value > 0 && this.chips.some(mesh => mesh.count)

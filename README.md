@@ -60,7 +60,7 @@ Export SVG frame saves the current camera and timeline frame as editable paths a
 
 Print PNG renders the current frame as a 3840 × 2160 PNG with a transparent or black background, with 300 ppi metadata, depth of field, and shutter blur. At 300 ppi, the full 16:9 frame prints at approximately 32.5 × 18.3 cm.
 
-When depth of field is enabled, export dialogs let you match the sample count of the last displayed preview frame or choose Export quality at 24 samples.
+When depth of field is enabled, export dialogs offer Match preview, Export quality at 24 samples, and High DOF quality at 48 lens samples. High DOF quality uses two lens positions at each of the same shutter sample times and takes longer to render.
 
 For PNG sequences and MOV, set **Render scale** to **150% (supersampled)** to render at 2880 × 1620 and downsample to 1920 × 1080. This can smooth fine edges on moving particles and trails at the cost of longer exports. The default is 100%.
 

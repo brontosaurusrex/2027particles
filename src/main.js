@@ -8,7 +8,7 @@ import {
   polygonFaces, positionOnStroke, primitivePoints, simulationFrameAtRate, strokeDuration, strokePath, validateStroke,
 } from './simulation.js';
 import {
-  ARCHIVE_NAME, FULL_DOF_SAMPLES, chooseDestination, discardDestination, renderArchive, renderPrintFrame, temporaryExport,
+  ARCHIVE_NAME, FULL_DOF_SAMPLES, HIGH_DOF_SAMPLES, chooseDestination, discardDestination, renderArchive, renderPrintFrame, temporaryExport,
 } from './export.js';
 import { renderVectorFrame } from './export-svg.js';
 import { mountBrightnessEditor } from './brightness-editor.js';
@@ -1167,6 +1167,7 @@ async function start() {
 
   for (const select of [printSampling, sequenceSampling]) {
     select.querySelector('[value="full"]').textContent = `Export quality (${FULL_DOF_SAMPLES} samples)`;
+    select.querySelector('[value="high"]').textContent = `High DOF quality (${HIGH_DOF_SAMPLES} lens samples)`;
   }
 
   function openExportDialog(dialog, select) {
@@ -1179,7 +1180,8 @@ async function start() {
   }
 
   function chosenDofSamples(select) {
-    return select.value === 'preview' ? previewSamplesAtOpen : FULL_DOF_SAMPLES;
+    if (select.value === 'preview') return previewSamplesAtOpen;
+    return select.value === 'high' ? HIGH_DOF_SAMPLES : FULL_DOF_SAMPLES;
   }
 
   function captureProject() {
