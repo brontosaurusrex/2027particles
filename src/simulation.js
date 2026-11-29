@@ -1,6 +1,7 @@
 import { CatmullRomCurve3, Euler, MathUtils, Quaternion, ShapeUtils, Vector2, Vector3 } from 'three/webgpu';
 import { SimplexNoise } from 'three/addons/math/SimplexNoise.js';
 import { DEFAULT_BRIGHTNESS } from './lifetime.js';
+import { ParticleCollisions } from './particle-collisions.js';
 import { EMITTER_BOUNDS, FORCE_BOUNDS, MIN_CHIP_SIZE, MAX_TRAIL_MS, WIND_KEYS,
   modulateSettings, modulationValue, noiseValues } from './modulation.js';
 export { MIN_CHIP_SIZE, MAX_TRAIL_MS };
@@ -406,6 +407,7 @@ export class Simulation {
     this.shapeChoices = particleShapes.map((_, index) => index);
     this.circleShape = Math.max(0, particleShapes.indexOf('circle'));
     this.visibleEmitterIds = visibleEmitterIds;
+    this.collisions = settings.collisions?.enabled ? new ParticleCollisions() : null;
     const sourceId = settings.attractionSourceId ?? null;
     const fieldEmitters = settings.attraction ? emitters.filter(emitter => sourceId === null || emitter.id === sourceId) : [];
     this.emitterFields = fieldEmitters.map(emitter => {
@@ -689,6 +691,7 @@ export class Simulation {
         this.burst(particle, particle.burstAt, burstCount);
       }
     }
+    this.collisions?.resolve(this.particles, start, end, this.settings.collisions.bounce / 100);
   }
 
   sample(time, visit) {

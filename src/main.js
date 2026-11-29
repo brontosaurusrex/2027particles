@@ -19,6 +19,7 @@ import { mountBrightnessEditor } from './brightness-editor.js';
 import { mountProjectDraft } from './project-draft.js';
 import { mountProjectSlots } from './project-slots.js';
 import { readMovieProject } from './mov-project.js';
+import { BOUNCE_BOUNDS, COLLISION_DEFAULTS } from './particle-collisions.js';
 import { BLOOM_THRESHOLD_BOUNDS, DEFAULT_BLOOM_THRESHOLD, EFFECT_NOISE_BOUNDS, EMITTER_BOUNDS, FORCE_BOUNDS,
   MATERIAL_DEFAULTS, NOISE_DEFAULTS, WIND_KEYS,
   modulationValue } from './modulation.js';
@@ -53,6 +54,7 @@ async function start() {
   const forces = {
     gravity: 2.2, wind: [0.35, 0, -0.20], turbulence: 0.90, drag: 1.5,
     attraction: 0, attractionSourceId: null, forceVariation: 0, flowNoise: 0, seed: 2027, noise: {},
+    collisions: { ...COLLISION_DEFAULTS },
     shockwave: structuredClone(SHOCKWAVE_DEFAULTS),
   };
   const effects = {
@@ -903,6 +905,25 @@ async function start() {
     invalidateSimulation();
   });
 
+  const collisions = forces.collisions;
+  const collisionsEnabled = $('particle-collisions');
+  const bounce = range($('collision-settings'), 'Bounce', ...BOUNCE_BOUNDS, 1, collisions.bounce, value => {
+    collisions.bounce = value;
+    if (collisions.enabled) invalidateSimulation();
+  }, '%');
+  bounce.input.title = '0% removes the rebound. 100% retains the full rebound.';
+  function syncCollisions() {
+    collisionsEnabled.checked = collisions.enabled;
+    bounce.input.disabled = !collisions.enabled;
+    bounce.setValue(collisions.bounce);
+  }
+  collisionsEnabled.addEventListener('change', () => {
+    collisions.enabled = collisionsEnabled.checked;
+    syncCollisions();
+    invalidateSimulation();
+  });
+  syncCollisions();
+
   const shockwave = forces.shockwave;
   const shockwaveEnabled = $('shockwave-enabled');
   const [shockwaveTime, ...shockwaveStrengths] = settingsRanges($('shockwave'), shockwave, [
@@ -1504,10 +1525,12 @@ async function start() {
   function restoreProject(project, slot = null) {
     activeProjectSlot = slot;
     if (slot) $('project-slot').value = String(slot.index);
-    const { wind, shockwave: savedShockwave, ...savedForces } = project.forces;
+    const { wind, shockwave: savedShockwave, collisions: savedCollisions, ...savedForces } = project.forces;
     Object.assign(forces, savedForces);
     forces.wind.splice(0, 3, ...wind);
     Object.assign(shockwave, savedShockwave);
+    Object.assign(collisions, savedCollisions);
+    syncCollisions();
     syncShockwave();
     shockwaveStrengths.forEach(field => field.sync());
     Object.assign(effects, project.effects);

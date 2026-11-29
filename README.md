@@ -87,6 +87,8 @@ Attract / repel combines the force from all emitter shapes by default. Positive 
 
 Force variation changes Attract / repel strength by position on each source shape. At 0% it applies uniformly. Higher values create fixed patterns of stronger and weaker patches that move with the emitters. The slider saves with the project.
 
+Under **Forces → Collisions**, enable **Particle collisions** to make particles interact using collision spheres based on their sizes. **Bounce** sets the rebound from 0% to 100% and defaults to 50%. Trails follow the resulting motion. Collisions default to off and the settings save with the project.
+
 Under Forces → Shockwave, use Place center and click the current drawing plane to position and enable the wave. Set Fire time in seconds or copy the current playhead time, then adjust Expansion speed and Kick. The expanding sphere pushes each particle outward once as it passes, including sparks born by a split. The center marker is visible in the paused editor. The settings are saved with the project, and older projects open with the shockwave disabled.
 
 The 25–200 mm full-frame focal length control moves the camera along its viewing axis to keep the orbit target at the same apparent size. Focus distance sets the sharp plane independently of the camera position. Click the Focus distance label, then click a particle in the paused preview to set a fixed focus distance for the animation. Press Escape to cancel. Depth of field softens particles away from the focus plane.

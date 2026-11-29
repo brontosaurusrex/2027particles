@@ -1,4 +1,5 @@
 import { DEFAULT_BRIGHTNESS } from './lifetime.js';
+import { BOUNCE_BOUNDS, COLLISION_DEFAULTS } from './particle-collisions.js';
 import {
   EMITTER_LIMIT, FPS, FRAME_COUNT, MAX_DURATION_FRAMES, PALETTES, SHOCKWAVE_BOUNDS, SHOCKWAVE_DEFAULTS, TRAIL_DEFAULTS,
   emitterSettings, validateStroke,
@@ -155,6 +156,7 @@ export function decodeProject(contents) {
   delete forceNoise.attraction;
   delete forceNoise.forceVariation;
   const shockwave = object(forces.shockwave ?? SHOCKWAVE_DEFAULTS, 'shockwave');
+  const collisions = object(forces.collisions ?? COLLISION_DEFAULTS, 'particle collisions');
   const camera = object(project.camera, 'camera');
   const editor = object(project.editor, 'editor');
   const playback = object(project.playback, 'playback');
@@ -178,6 +180,10 @@ export function decodeProject(contents) {
       wind: vector(forces.wind, 3, -8, 8, 'wind'),
       seed: integer(forces.seed, 0, 4294967295, 'seed'),
       noise: forceNoise,
+      collisions: {
+        enabled: boolean(collisions.enabled, 'particle collisions enabled'),
+        bounce: number(collisions.bounce, ...BOUNCE_BOUNDS, 'collision bounce'),
+      },
       shockwave: {
         ...boundedSettings(shockwave, SHOCKWAVE_BOUNDS, 'shockwave'),
         enabled: boolean(shockwave.enabled, 'shockwave enabled'),
