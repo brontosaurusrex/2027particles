@@ -64,7 +64,7 @@ When depth of field is enabled, export dialogs offer Match preview, Export quali
 
 For PNG sequences and MOV, set **Render scale** to **150% (supersampled)** to render at 2880 × 1620 and downsample to 1920 × 1080. This can smooth fine edges on moving particles and trails at the cost of longer exports. The default is 100%.
 
-Animation exports overlap rendering with encoding and writing. WebGPU can queue the next frame while the previous frame's pixels are being read back. The completion message shows the export time in seconds.
+Animation exports overlap rendering with encoding and writing. The GPU frames in flight setting lets WebGPU keep 1–16 frames queued while waiting for pixels, with 2 as the default. Higher counts use more memory. The Export time row shows elapsed time during export and keeps the total visible when it finishes.
 The blur accumulation pass can skip empty parts of the frame during export when screen-space reflections are off.
 
 Increase Air drag under Forces to slow particles throughout their flight and keep wind and turbulence from carrying them as far.

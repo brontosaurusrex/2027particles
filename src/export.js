@@ -1,6 +1,7 @@
 import { BlobReader, ZipWriter } from '@zip.js/zip.js';
 import { Simulation, simulationFrameAtRate } from './simulation.js';
 import { ANIMATION_SUPERSAMPLE, WIDTH, HEIGHT } from './renderer.js';
+import { DEFAULT_EXPORT_GPU_FRAMES, MAX_EXPORT_GPU_FRAMES } from './project.js';
 
 export const ARCHIVE_NAME = '2027particles.zip';
 export const FULL_DOF_SAMPLES = 24;
@@ -125,9 +126,12 @@ export async function renderFrames(view, snapshot, signal, receive, onProgress) 
   const sampling = exportSampling(snapshot);
   const supersampled = snapshot.renderScale === 150;
   const scale = supersampled ? ANIMATION_SUPERSAMPLE : 1;
-  const readbackLimit = view.isWebGL ? 1 : 2;
+  const selectedLimit = Number.isInteger(snapshot.gpuFrames)
+    ? Math.max(1, Math.min(snapshot.gpuFrames, MAX_EXPORT_GPU_FRAMES)) : DEFAULT_EXPORT_GPU_FRAMES;
+  const readbackLimit = view.isWebGL ? 1 : selectedLimit;
   const pendingReads = [];
   let pendingWrite = Promise.resolve();
+  let lastYield = performance.now();
 
   async function writeNextFrame() {
     const { frame, read } = pendingReads.shift();
@@ -144,6 +148,11 @@ export async function renderFrames(view, snapshot, signal, receive, onProgress) 
 
   try {
     for (let frame = 1; frame <= frameCount; frame++) {
+      if (readbackLimit > DEFAULT_EXPORT_GPU_FRAMES && performance.now() - lastYield >= 48) {
+        // Large batches can spend several frames on the main thread before awaiting a read.
+        await new Promise(resolve => setTimeout(resolve, 0));
+        lastYield = performance.now();
+      }
       signal.throwIfAborted();
       view.draw(simulation, simulationFrameAtRate(frame, frameRate), snapshot.camera, snapshot.effects, WIDTH * scale, HEIGHT * scale, {
         exporting: true, supersampled, ...sampling, frameRate, target: snapshot.target, backdrop: snapshot.winter ? 'winter' : undefined,

@@ -17,7 +17,8 @@ import { EFFECT_NOISE_BOUNDS, EMITTER_BOUNDS, FORCE_BOUNDS, MATERIAL_DEFAULTS, N
   modulationValue } from './modulation.js';
 import { createShareLink, readShareLink } from './share.js';
 import {
-  DEFAULT_FOCAL_LENGTH, FOCAL_LENGTH_BOUNDS, MAX_FOCUS_DISTANCE, encodeProject, readProject,
+  DEFAULT_EXPORT_GPU_FRAMES, DEFAULT_FOCAL_LENGTH, FOCAL_LENGTH_BOUNDS, MAX_EXPORT_GPU_FRAMES, MAX_FOCUS_DISTANCE,
+  encodeProject, readProject,
 } from './project.js';
 
 const $ = id => document.getElementById(id);
@@ -1146,15 +1147,22 @@ async function start() {
   const sequenceSampling = $('sequence-dof-sampling');
   const progress = $('export-progress');
   const exportStatus = $('export-status');
+  const exportTime = $('export-time');
   const done = $('download');
   const printButton = $('export-print');
   const exportBackground = $('export-background');
   const exportFormat = $('export-format');
   const exportRenderScale = $('export-render-scale');
+  const exportGpuFrames = $('export-gpu-frames');
   const movieName = $('movie-name');
   const projectFile = $('project-file');
   const projectStatus = $('project-status');
   let previewSamplesAtOpen;
+
+  exportGpuFrames.replaceChildren(...Array.from({ length: MAX_EXPORT_GPU_FRAMES }, (_, index) =>
+    new Option(index + 1, index + 1)));
+  exportGpuFrames.value = String(DEFAULT_EXPORT_GPU_FRAMES);
+  exportGpuFrames.closest('label').hidden = view.isWebGL;
 
   function syncExportFormat() {
     const movie = exportFormat.value === 'cineform';
@@ -1201,6 +1209,7 @@ async function start() {
       exportBackground: exportBackground.value,
       exportFormat: exportFormat.value,
       exportRenderScale: Number(exportRenderScale.value),
+      exportGpuFrames: Number(exportGpuFrames.value),
       printBackground: $('print-background').value,
       exportDofSampling: { print: printSampling.value, sequence: sequenceSampling.value },
     };
@@ -1282,6 +1291,7 @@ async function start() {
     exportBackground.value = project.exportBackground;
     exportFormat.value = project.exportFormat;
     exportRenderScale.value = String(project.exportRenderScale);
+    exportGpuFrames.value = String(project.exportGpuFrames);
     syncExportFormat();
     $('print-background').value = project.printBackground;
     printSampling.value = project.exportDofSampling.print;
@@ -1415,13 +1425,16 @@ async function start() {
     exportFormat.disabled = movieName.disabled = true;
     $('close-export').textContent = 'Cancel';
     $('export-background').disabled = true;
-    sequenceSampling.disabled = exportRenderScale.disabled = true;
+    sequenceSampling.disabled = exportRenderScale.disabled = exportGpuFrames.disabled = true;
     done.hidden = true;
     progress.value = 0;
     progress.max = count;
     progress.hidden = true;
     exportStatus.hidden = true;
+    exportTime.textContent = '—';
     let destination;
+    let updateTime;
+    let timeInterval;
     try {
       if (downloadURL) {
         URL.revokeObjectURL(downloadURL);
@@ -1434,6 +1447,7 @@ async function start() {
         frameRate: rate,
         frameCount: count,
         renderScale: Number(exportRenderScale.value),
+        gpuFrames: Number(exportGpuFrames.value),
         effects: { ...effects },
         dofSamples: chosenDofSamples(sequenceSampling),
         forces: structuredClone(forces),
@@ -1448,6 +1462,9 @@ async function start() {
       destination = movie ? await temporaryExport('mov') : await chooseDestination(filename);
       signal.throwIfAborted();
       const startedAt = performance.now();
+      updateTime = () => { exportTime.textContent = `${((performance.now() - startedAt) / 1000).toFixed(1)} s`; };
+      updateTime();
+      timeInterval = setInterval(updateTime, 250);
       progress.hidden = false;
       exportStatus.hidden = false;
       exportStatus.textContent = `Rendering frame 1 of ${count}…`;
@@ -1458,7 +1475,6 @@ async function start() {
       const file = movie
         ? await (await import('./movie.js')).renderMovie(view, snapshot, destination, signal, onProgress)
         : await renderArchive(view, snapshot, destination, signal, onProgress);
-      const elapsed = ((performance.now() - startedAt) / 1000).toFixed(1);
       if (file) {
         signal.throwIfAborted();
         downloadURL = URL.createObjectURL(file);
@@ -1467,10 +1483,10 @@ async function start() {
         done.download = filename;
         done.textContent = movie ? 'Download MOV' : 'Download ZIP';
         done.hidden = false;
-        exportStatus.textContent = `Export complete in ${elapsed} s. If the download didn’t start, use ${done.textContent}.`;
+        exportStatus.textContent = `Export complete. If the download didn’t start, use ${done.textContent}.`;
         done.click();
       } else {
-        exportStatus.textContent = `The ZIP was saved in ${elapsed} s.`;
+        exportStatus.textContent = 'The ZIP was saved.';
       }
     } catch (error) {
       await discardDestination(destination).catch(() => {});
@@ -1479,12 +1495,14 @@ async function start() {
       progress.hidden = true;
       if (error.name !== 'AbortError') console.error(error);
     } finally {
+      clearInterval(timeInterval);
+      updateTime?.();
       exporting = null;
       $('start-export').disabled = false;
       exportFormat.disabled = movieName.disabled = false;
       $('close-export').textContent = 'Close';
       $('export-background').disabled = false;
-      sequenceSampling.disabled = exportRenderScale.disabled = false;
+      sequenceSampling.disabled = exportRenderScale.disabled = exportGpuFrames.disabled = false;
       dirty = true;
     }
   });

@@ -228,6 +228,9 @@
           <option value="150">150% (supersampled)</option>
         </select>
       </label>
+      <label class="select-row" title="Maximum frames WebGPU can queue while waiting for pixels. Higher counts use more memory." hidden>GPU frames in flight
+        <select id="export-gpu-frames"></select>
+      </label>
       <label class="select-row">DOF sampling
         <select id="sequence-dof-sampling">
           <option value="preview">Match preview</option>
@@ -236,6 +239,7 @@
         </select>
       </label>
       <progress id="export-progress" max="500" value="0" hidden aria-label="Frames rendered"></progress>
+      <p class="export-time">Export time <span id="export-time">—</span></p>
       <p id="export-status" role="status" hidden></p>
       <div class="dialog-actions">
         <button type="button" id="close-export">Close</button>

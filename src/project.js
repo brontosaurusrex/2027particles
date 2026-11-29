@@ -13,6 +13,8 @@ const FORMAT = '2027-particles';
 const VERSION = 1;
 export const MAX_FILE_BYTES = 4 * 1024 * 1024;
 export const DEFAULT_FOCAL_LENGTH = 26;
+export const DEFAULT_EXPORT_GPU_FRAMES = 2;
+export const MAX_EXPORT_GPU_FRAMES = 16;
 function invalid(field) {
   throw new Error(`Invalid ${field} in the project file.`);
 }
@@ -190,6 +192,7 @@ export function decodeProject(contents) {
     exportFormat: choice(project.exportFormat === 'prores' ? 'cineform' : project.exportFormat ?? 'png',
       ['png', 'cineform'], 'export format'),
     exportRenderScale: choice(project.exportRenderScale ?? 100, [100, 150], 'export render scale'),
+    exportGpuFrames: integer(project.exportGpuFrames ?? DEFAULT_EXPORT_GPU_FRAMES, 1, MAX_EXPORT_GPU_FRAMES, 'GPU frames in flight'),
     printBackground: choice(project.printBackground ?? 'transparent', ['transparent', 'black'], 'print background'),
     exportDofSampling: {
       print: choice(sampling.print ?? 'full', ['preview', 'full', 'high'], 'print DOF sampling'),

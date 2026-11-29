@@ -124,6 +124,7 @@ dialog::backdrop { background: #080911bb; }
 dialog h2 { margin: 0; font-size: 1.3rem; }
 dialog p { color: var(--muted); }
 dialog progress { width: 100%; margin-top: 14px; }
+.export-time { display: flex; justify-content: space-between; gap: 8px; margin: 10px 0 0; font-variant-numeric: tabular-nums; }
 .dialog-actions { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 19px; }
 @media (max-width: 900px) { .toolbar { gap: 6px; } #reset-view { margin-left: 0; } }
 @media (max-width: 740px) {
