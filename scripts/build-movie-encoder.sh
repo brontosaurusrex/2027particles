@@ -25,12 +25,12 @@ emconfigure ./configure \
   --cc=emcc --cxx=em++ --ar=emar --ranlib=emranlib --nm=emnm \
   --disable-everything --disable-programs --disable-doc --disable-debug --disable-autodetect \
   --disable-network --disable-pthreads --disable-asm --disable-avdevice --disable-avfilter \
-  --disable-swscale --disable-swresample --enable-encoder=prores_ks,cfhd --enable-muxer=mov
+  --disable-swscale --disable-swresample --enable-encoder=cfhd --enable-muxer=mov
 emmake make -j "${PARTICLES_BUILD_JOBS:-4}"
 mkdir -p "$project_dir/public/video"
 emcc -O3 -I. "$project_dir/scripts/movie-encoder.c" \
   libavformat/libavformat.a libavcodec/libavcodec.a libavutil/libavutil.a \
   -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createEncoder -sENVIRONMENT=worker \
   -sALLOW_MEMORY_GROWTH=1 -sFILESYSTEM=0 -sEXPORTED_RUNTIME_METHODS=HEAPU8,UTF8ToString \
-  -o "$project_dir/public/video/encoder.js"
-chmod 644 "$project_dir/public/video/encoder.wasm"
+  -o "$project_dir/public/video/cineform.js"
+chmod 644 "$project_dir/public/video/cineform.wasm"

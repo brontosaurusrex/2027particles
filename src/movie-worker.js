@@ -39,7 +39,7 @@ async function processMessage(data) {
         },
       });
       handle = await data.file.createSyncAccessHandle();
-      check(encoder._movie_open(data.width, data.height, data.rate, Number(data.codec === 'cineform')));
+      check(encoder._movie_open(data.width, data.height, data.rate));
     } else if (data.type === 'frame') {
       encoder.HEAPU8.set(new Uint8Array(data.pixels), encoder._movie_input());
       check(encoder._movie_push());

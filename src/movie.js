@@ -1,7 +1,7 @@
 import { renderFrames } from './export.js';
 import { WIDTH, HEIGHT } from './renderer.js';
 
-export async function renderMovie(view, snapshot, destination, codec, signal, onProgress) {
+export async function renderMovie(view, snapshot, destination, signal, onProgress) {
   const worker = new Worker(new URL('./movie-worker.js', import.meta.url), { type: 'module' });
   let nextId = 0;
   function request(message, transfer = [], requestSignal = signal) {
@@ -28,9 +28,9 @@ export async function renderMovie(view, snapshot, destination, codec, signal, on
     });
   }
   try {
-    const encoderURL = new URL(`${import.meta.env.BASE_URL}video/encoder.js`, location.href).href;
+    const encoderURL = new URL(`${import.meta.env.BASE_URL}video/cineform.js`, location.href).href;
     await request({
-      type: 'open', encoderURL, file: destination.handle, codec, width: WIDTH, height: HEIGHT, rate: snapshot.frameRate,
+      type: 'open', encoderURL, file: destination.handle, width: WIDTH, height: HEIGHT, rate: snapshot.frameRate,
     });
     await renderFrames(view, { ...snapshot, black: true }, signal, async image => {
       const pixels = image.data.buffer;

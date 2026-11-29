@@ -1157,7 +1157,7 @@ async function start() {
   let previewSamplesAtOpen;
 
   function syncExportFormat() {
-    const movie = exportFormat.value !== 'png';
+    const movie = exportFormat.value === 'cineform';
     exportBackground.closest('label').hidden = movie;
     $('movie-background').hidden = !movie;
     $('movie-name-row').hidden = !movie;
@@ -1408,8 +1408,7 @@ async function start() {
     const signal = exporting.signal;
     const rate = activeRate;
     const count = frameCount;
-    const format = exportFormat.value;
-    const movie = format !== 'png';
+    const movie = exportFormat.value === 'cineform';
     $('start-export').disabled = true;
     exportFormat.disabled = movieName.disabled = true;
     $('close-export').textContent = 'Cancel';
@@ -1442,7 +1441,7 @@ async function start() {
         black: $('export-background').value === 'black',
       };
       const suffix = emitterFileSuffix(snapshot.visibleEmitterIds);
-      const filename = movie ? `${movieFileStem(movieName.value)}${suffix}_${format}.mov`
+      const filename = movie ? `${movieFileStem(movieName.value)}${suffix}_cineform.mov`
         : ARCHIVE_NAME.replace('.zip', `${suffix}.zip`);
       destination = movie ? await temporaryExport('mov') : await chooseDestination(filename);
       signal.throwIfAborted();
@@ -1455,7 +1454,7 @@ async function start() {
         exportStatus.textContent = `Exported ${exported} of ${count} frames`;
       };
       const file = movie
-        ? await (await import('./movie.js')).renderMovie(view, snapshot, destination, format, signal, onProgress)
+        ? await (await import('./movie.js')).renderMovie(view, snapshot, destination, signal, onProgress)
         : await renderArchive(view, snapshot, destination, signal, onProgress);
       const elapsed = ((performance.now() - startedAt) / 1000).toFixed(1);
       if (file) {

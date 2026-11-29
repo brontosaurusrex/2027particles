@@ -79,7 +79,7 @@ The Material panel sets metalness and roughness globally for all chips. Reflecti
 
 Enable **Screen-space reflections (SSR)** to add reflections of nearby visible chips to the selected HDRI lighting in the preview, PNG and MOV exports on browsers with floating-point render targets. The setting is off by default and is saved with the project. 4K PNG export with SSR renders the whole frame together to keep reflections continuous.
 
-Export animation also offers **ProRes 422 MOV** and **CineForm MOV** at 1920 × 1080 with a black background and Rec.709 SDR color. The browser encodes the movie locally and starts the download when it is ready. **Download MOV** is available as a fallback. The movie file name starts with the loaded or saved slot name and can be edited before export. Black PNGs use the same composition as Preview on black and carry an sRGB tag.
+Export animation also offers **CineForm MOV** at 1920 × 1080 with a black background and Rec.709 SDR color. The browser encodes the movie locally and starts the download when it is ready. **Download MOV** is available as a fallback. The movie file name starts with the loaded or saved slot name and can be edited before export. Existing projects with ProRes selected open with CineForm selected. Black PNGs use the same composition as Preview on black and carry an sRGB tag.
 
 The MOV encoder uses [FFmpeg 7.1.2](https://ffmpeg.org/releases/ffmpeg-7.1.2.tar.xz) under the [LGPL](public/video/FFmpeg-LGPL-2.1.txt). Rebuild the browser module with Emscripten 4.0.20 and `scripts/build-movie-encoder.sh`.
 

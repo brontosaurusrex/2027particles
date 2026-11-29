@@ -187,7 +187,8 @@ export function decodeProject(contents) {
       playing: boolean(playback.playing, 'playback state'),
     },
     exportBackground: choice(project.exportBackground, ['transparent', 'winter', 'black'], 'export background'),
-    exportFormat: choice(project.exportFormat ?? 'png', ['png', 'prores', 'cineform'], 'export format'),
+    exportFormat: choice(project.exportFormat === 'prores' ? 'cineform' : project.exportFormat ?? 'png',
+      ['png', 'cineform'], 'export format'),
     exportRenderScale: choice(project.exportRenderScale ?? 100, [100, 150], 'export render scale'),
     printBackground: choice(project.printBackground ?? 'transparent', ['transparent', 'black'], 'print background'),
     exportDofSampling: {

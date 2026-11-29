@@ -39,8 +39,8 @@ EMSCRIPTEN_KEEPALIVE const char *movie_error(int code) {
     return av_make_error_string(message, sizeof(message), code);
 }
 
-EMSCRIPTEN_KEEPALIVE int movie_open(int width, int height, int fps, int cineform) {
-    const AVCodec *codec = avcodec_find_encoder_by_name(cineform ? "cfhd" : "prores_ks");
+EMSCRIPTEN_KEEPALIVE int movie_open(int width, int height, int fps) {
+    const AVCodec *codec = avcodec_find_encoder_by_name("cfhd");
     if (!codec) return AVERROR_ENCODER_NOT_FOUND;
     int result = avformat_alloc_output_context2(&movie, NULL, "mov", NULL);
     if (result < 0) return result;
@@ -69,8 +69,7 @@ EMSCRIPTEN_KEEPALIVE int movie_open(int width, int height, int fps, int cineform
     encoder->color_trc = AVCOL_TRC_BT709;
     encoder->colorspace = AVCOL_SPC_BT709;
     encoder->color_range = AVCOL_RANGE_MPEG;
-    if (cineform) av_opt_set(encoder->priv_data, "quality", "high", 0);
-    else av_opt_set(encoder->priv_data, "profile", "standard", 0);
+    av_opt_set(encoder->priv_data, "quality", "high", 0);
     result = avcodec_open2(encoder, codec, NULL);
     if (result < 0) return result;
     stream->time_base = encoder->time_base;
