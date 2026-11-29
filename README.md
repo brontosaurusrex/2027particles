@@ -65,7 +65,7 @@ Increase Air drag under Forces to slow particles throughout their flight and kee
 
 The 25–200 mm full-frame focal length control moves the camera along its viewing axis to keep the orbit target at the same apparent size. Focus distance sets the sharp plane independently of the camera position. Depth of field softens particles away from that plane.
 
-Shutter angle controls exposure as a fraction of a frame. At 90° the exposure is 5 ms at 50 fps or 10 ms at 25 fps. Export animation can create a ZIP of 1920 × 1080 PNGs with a transparent, black, or winter background. A browser with a save picker can write directly to the selected file. Otherwise the editor prepares the archive in browser storage and enables a download button.
+Shutter angle controls exposure as a fraction of a frame. At 90° the exposure is 5 ms at 50 fps or 10 ms at 25 fps. Export animation can create a ZIP of 1920 × 1080 PNGs with a transparent, black, or winter background. A browser with a save picker can write directly to the selected file. Otherwise the editor starts the download when the archive is ready and keeps **Download ZIP** available as a fallback.
 
 Trail length extends each emitter’s trail up to six seconds. Set **Trail style** to **Particles** for miniature chips spaced irregularly along the particle's path. **Ribbon** is the default for existing projects. Trail width scales the ribbon thickness or particle size from 0% to 300%. Trail only hides the chips and glints. Trail length variation gives individual particles shorter and longer trails around the selected length. At 100% variation, a trail can last up to twice that length. Trail width variation sets how much the width varies between particles. SVG exports use editable Bézier paths for ribbons and shaded vector shapes for the trail particles.
 
@@ -75,7 +75,7 @@ The Material panel sets metalness and roughness globally for all chips. Reflecti
 
 Enable **Screen-space reflections (SSR)** to add reflections of nearby visible chips to the selected HDRI lighting in the preview, PNG and MOV exports on browsers with floating-point render targets. The setting is off by default and is saved with the project. 4K PNG export with SSR renders the whole frame together to keep reflections continuous.
 
-Export animation also offers **ProRes 422 MOV** and **CineForm MOV** at 1920 × 1080 with a black background and Rec.709 SDR color. The browser encodes the movie locally and offers a download after rendering. The movie file name starts with the loaded or saved slot name and can be edited before export. Black PNGs use the same composition as Preview on black and carry an sRGB tag.
+Export animation also offers **ProRes 422 MOV** and **CineForm MOV** at 1920 × 1080 with a black background and Rec.709 SDR color. The browser encodes the movie locally and starts the download when it is ready. **Download MOV** is available as a fallback. The movie file name starts with the loaded or saved slot name and can be edited before export. Black PNGs use the same composition as Preview on black and carry an sRGB tag.
 
 The MOV encoder uses [FFmpeg 7.1.2](https://ffmpeg.org/releases/ffmpeg-7.1.2.tar.xz) under the [LGPL](public/video/FFmpeg-LGPL-2.1.txt). Rebuild the browser module with Emscripten 4.0.20 and `scripts/build-movie-encoder.sh`.
 

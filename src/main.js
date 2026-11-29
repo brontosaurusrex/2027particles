@@ -1453,14 +1453,18 @@ async function start() {
         ? await (await import('./movie.js')).renderMovie(view, snapshot, destination, format, signal, onProgress)
         : await renderArchive(view, snapshot, destination, signal, onProgress);
       if (file) {
-        downloadDestination = destination;
+        signal.throwIfAborted();
         downloadURL = URL.createObjectURL(file);
+        downloadDestination = destination;
         done.href = downloadURL;
         done.download = filename;
         done.textContent = movie ? 'Download MOV' : 'Download ZIP';
         done.hidden = false;
+        exportStatus.textContent = `Export complete. If the download didn’t start, use ${done.textContent}.`;
+        done.click();
+      } else {
+        exportStatus.textContent = 'The ZIP was saved.';
       }
-      exportStatus.textContent = file ? `The ${movie ? 'MOV' : 'ZIP'} is ready to download.` : 'The ZIP was saved.';
     } catch (error) {
       await discardDestination(destination).catch(() => {});
       exportStatus.hidden = false;
