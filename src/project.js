@@ -162,6 +162,8 @@ export function decodeProject(contents) {
     },
     effects: {
       ...boundedSettings({ ...MATERIAL_DEFAULTS, ...effects }, EFFECT_BOUNDS, 'camera effect'),
+      bokehShape: choice(effects.bokehShape ?? 'round', ['round', 'soft-round', 'hexagonal', 'oval'], 'bokeh shape'),
+      bloom: number(effects.bloom ?? 0, 0, 2, 'bloom amount'),
       lighting: choice(effects.lighting ?? 'winter', ['winter', 'studio'], 'reflection lighting'),
       beveled: boolean(effects.beveled ?? false, 'rounded chip edges'),
       ssr: boolean(effects.ssr ?? false, 'screen-space reflections'),

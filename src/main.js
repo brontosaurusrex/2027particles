@@ -43,7 +43,10 @@ async function start() {
   const orbit = new OrbitControls(camera, renderer.domElement);
 
   const forces = { gravity: 2.2, wind: [0.35, 0, -0.20], turbulence: 0.90, drag: 1.5, seed: 2027, noise: {} };
-  const effects = { depth: 1, shutter: 90, focus: 9.6, ...MATERIAL_DEFAULTS, lighting: 'winter', beveled: false, ssr: false, noise: {} };
+  const effects = {
+    depth: 1, shutter: 90, focus: 9.6, bokehShape: 'round', bloom: 0,
+    ...MATERIAL_DEFAULTS, lighting: 'winter', beveled: false, ssr: false, noise: {},
+  };
   const noiseSources = structuredClone(NOISE_DEFAULTS);
   let activeProjectSlot = null;
   const demo = createEmitter(1, 'line', [
@@ -839,6 +842,19 @@ async function start() {
   ], () => { dirty = true; });
   for (const field of effectFields) attachNoise(field, effects, field.key, EFFECT_NOISE_BOUNDS[field.key], () => { dirty = true; });
   attachNoise(focalLengthInput, effects, 'focalLength', FOCAL_LENGTH_BOUNDS, () => { dirty = true; });
+  const bokehShape = $('bokeh-shape');
+  effectFields[0].row.parentElement.after(bokehShape.closest('label'));
+  bokehShape.addEventListener('change', () => {
+    effects.bokehShape = bokehShape.value;
+    dirty = true;
+  });
+  const bloomField = range($('fx'), 'Bloom', 0, 2, 0.05, effects.bloom, value => {
+    effects.bloom = value;
+    dirty = true;
+  });
+  bloomField.input.disabled = !view.supportsBloom;
+  bloomField.input.title = view.supportsBloom ? 'Adds a halo around bright particles and trails.'
+    : 'Bloom requires a floating-point render target.';
   const reflectionLighting = $('reflection-lighting');
   const beveledEdges = $('beveled-edges');
   const screenSpaceReflections = $('screen-space-reflections');
@@ -1275,6 +1291,8 @@ async function start() {
     forceFields.forEach(field => field.sync());
     seedField.setValue(forces.seed);
     [...effectFields, ...surfaceFields].forEach(field => field.sync());
+    bokehShape.value = effects.bokehShape;
+    bloomField.setValue(effects.bloom);
     reflectionLighting.value = effects.lighting;
     beveledEdges.checked = effects.beveled;
     screenSpaceReflections.checked = effects.ssr;

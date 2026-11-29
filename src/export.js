@@ -23,8 +23,8 @@ export async function renderPrintFrame(view, snapshot, signal, onProgress) {
   const camera = snapshot.camera.clone();
   const canvas = new OffscreenCanvas(PRINT_WIDTH, PRINT_HEIGHT);
   const context = canvas.getContext('2d');
-  // SSR needs the whole frame so a reflection can cross a tile boundary.
-  const fullFrame = snapshot.effects.ssr && view.supportsSSR;
+  // Reflections and bloom can cross tile boundaries.
+  const fullFrame = (snapshot.effects.ssr && view.supportsSSR) || (snapshot.effects.bloom > 0 && view.supportsBloom);
   const width = fullFrame ? PRINT_WIDTH : WIDTH;
   const height = fullFrame ? PRINT_HEIGHT : HEIGHT;
   const tileCount = PRINT_WIDTH * PRINT_HEIGHT / (width * height);

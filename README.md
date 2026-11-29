@@ -62,6 +62,8 @@ Print PNG renders the current frame as a 3840 × 2160 PNG with a transparent or 
 
 When depth of field is enabled, export dialogs offer Match preview, Export quality at 24 samples, and High DOF quality at 48 lens samples. High DOF quality uses two lens positions at each of the same shutter sample times and takes longer to render.
 
+Under Camera, Bokeh shape controls the profile of out-of-focus highlights. Round is the default. Soft round fades at the edge, Hexagonal gives bright highlights six sides, and Oval stretches them vertically. Under FX, raise Bloom from 0 to add a glow around bright particles and trails in preview and raster exports.
+
 For PNG sequences and MOV, set **Render scale** to **150% (supersampled)** to render at 2880 × 1620 and downsample to 1920 × 1080. This can smooth fine edges on moving particles and trails at the cost of longer exports. The default is 100%.
 
 Animation exports overlap rendering with encoding and writing. The GPU frames in flight setting lets WebGPU keep 1–16 frames queued while waiting for pixels, with 2 as the default. Higher counts use more memory. The Export time row shows elapsed time during export and keeps the total visible when it finishes.

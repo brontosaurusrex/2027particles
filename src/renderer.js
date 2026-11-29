@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { attribute, Fn, materialColor, mix, nodeObject, normalView, output, packNormalToRGB, renderOutput, sample,
   texture, uniform, unpackRGBToNormal, uv, vec2, vec4 } from 'three/tsl';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import BloomNode from 'three/addons/tsl/display/BloomNode.js';
 import SSRNode from 'three/addons/tsl/display/SSRNode.js';
 import { chipGeometries, chipSilhouetteAtlas } from './chips.js';
 import { CAPACITY, FPS, STEP } from './simulation.js';
@@ -28,6 +29,20 @@ class ParticleSSRNode extends SSRNode {
   setSize() {
     // The export target can be larger than the visible drawing buffer.
     super.setSize(this.surface.width, this.surface.height);
+  }
+}
+
+class ParticleBloomNode extends BloomNode {
+  constructor(source) {
+    super(texture(source.texture), 1, 0.35, 0.55);
+    this.source = source;
+    this.smoothWidth.value = 0.35;
+    // Back-to-back exports can render more than once within a browser frame.
+    this.updateBeforeType = THREE.NodeUpdateType.RENDER;
+  }
+
+  setSize() {
+    super.setSize(Math.max(32, this.source.width), Math.max(32, this.source.height));
   }
 }
 
@@ -135,6 +150,7 @@ class ParticleRenderer {
     const colorType = this.isWebGL && !renderer.backend.extensions.has('EXT_color_buffer_float')
       ? THREE.UnsignedByteType : THREE.HalfFloatType;
     this.supportsSSR = colorType === THREE.HalfFloatType;
+    this.supportsBloom = colorType === THREE.HalfFloatType;
     const makeTarget = (depthBuffer, type = colorType) => new THREE.RenderTarget(1, 1, {
       type, depthBuffer, colorSpace: THREE.LinearSRGBColorSpace,
     });
@@ -159,16 +175,20 @@ class ParticleRenderer {
     this.skyKey = '';
   }
 
-  createComposite(sceneColor) {
+  createComposite(sceneColor, glow) {
     const distance = uv().sub(0.5).length().mul(1.4).clamp(0, 1);
     const studio = mix(uniform(new THREE.Color(0x2c2532)), uniform(new THREE.Color(0x10141e)), distance);
     const sky = texture(this.sky.texture).rgb;
     const background = mix(studio, sky, this.backdropMode.sub(1).clamp(0, 1))
       .mul(this.backdropMode.sub(2).clamp(0, 1).oneMinus());
     const alpha = sceneColor.a.clamp(0, 1);
+    const rgb = glow ? sceneColor.rgb.add(glow) : sceneColor.rgb;
+    // Give the halo coverage so it survives compositing a transparent export.
+    const glowAlpha = glow?.r.max(glow.g).max(glow.b).clamp(0, 1);
+    const coverage = glowAlpha ? alpha.add(glowAlpha.mul(alpha.oneMinus())) : alpha;
     const opaque = this.backdropMode.min(1);
-    const linear = mix(sceneColor.rgb.div(alpha.max(0.0001)), sceneColor.rgb.add(background.mul(alpha.oneMinus())), opaque);
-    const displayColor = renderOutput(vec4(linear, mix(alpha, 1, opaque)), THREE.ACESFilmicToneMapping, THREE.SRGBColorSpace);
+    const linear = mix(rgb.div(coverage.max(0.0001)), rgb.add(background.mul(alpha.oneMinus())), opaque);
+    const displayColor = renderOutput(vec4(linear, mix(coverage, 1, opaque)), THREE.ACESFilmicToneMapping, THREE.SRGBColorSpace);
     // PNG stores straight RGB and alpha. The transparent branch has already divided out alpha.
     displayColor.premultipliedAlpha = false;
     return compositeQuad(displayColor);
@@ -226,6 +246,7 @@ class ParticleRenderer {
   setReferenceImage(image) {
     this.reference?.texture.dispose();
     this.reference?.quad.material.dispose();
+    this.reference?.bloomQuad?.material.dispose();
     this.reference = null;
     if (!image) return;
 
@@ -234,18 +255,23 @@ class ParticleRenderer {
     map.flipY = false;
     map.generateMipmaps = false;
     map.minFilter = THREE.LinearFilter;
-    const aspect = (image.width / image.height) / (WIDTH / HEIGHT);
+    this.reference = { texture: map, quad: this.createReferenceComposite(map) };
+  }
+
+  createReferenceComposite(map, glow) {
+    const aspect = (map.image.width / map.image.height) / (WIDTH / HEIGHT);
     const fit = vec2(Math.min(1, aspect), Math.min(1, 1 / aspect));
     const imagePoint = uv().sub(0.5).div(fit);
     const inside = imagePoint.x.abs().lessThanEqual(0.5).and(imagePoint.y.abs().lessThanEqual(0.5));
     const reference = texture(map, imagePoint.add(0.5));
     const particles = texture(this.accumulation.texture);
-    const foreground = particles.toneMapping(THREE.ACESFilmicToneMapping).rgb;
+    const lit = glow ? vec4(particles.rgb.add(glow), particles.a) : particles;
+    const foreground = lit.toneMapping(THREE.ACESFilmicToneMapping).rgb;
     const opacity = particles.a.clamp(0, 1);
     const background = reference.rgb.mul(reference.a).mul(this.referenceDarkening.oneMinus());
     const rgb = foreground.add(background.mul(inside.select(1, 0)).mul(opacity.oneMinus()));
     const display = renderOutput(vec4(rgb, 1), THREE.NoToneMapping, THREE.SRGBColorSpace);
-    this.reference = { texture: map, quad: compositeQuad(display) };
+    return compositeQuad(display);
   }
 
   async loadEnvironment(name, url) {
@@ -421,11 +447,27 @@ class ParticleRenderer {
     }
   }
 
-  setLensSample(camera, focus, amount, radius, angle) {
+  setLensSample(camera, focus, amount, radius, angle, shape) {
     const sampled = this.sampleCamera;
     sampled.copy(camera, false);
-    const dx = Math.cos(angle) * radius * amount;
-    const dy = Math.sin(angle) * radius * amount;
+    if (shape === 'soft-round') {
+      // Invert the radial CDF for a disk with transmission that fades to zero at the rim.
+      radius /= Math.sqrt(1 + Math.sqrt(1 - radius * radius));
+    }
+    let dx = Math.cos(angle) * radius * amount;
+    let dy = Math.sin(angle) * radius * amount;
+    if (shape === 'hexagonal') {
+      const wedge = angle / (Math.PI / 3) % 6;
+      const side = Math.floor(wedge);
+      const t = wedge - side;
+      const a = side * Math.PI / 3;
+      const b = a + Math.PI / 3;
+      // Sample six equal-area triangles from the center to the sides.
+      dx = THREE.MathUtils.lerp(Math.cos(a), Math.cos(b), t) * radius * amount;
+      dy = THREE.MathUtils.lerp(Math.sin(a), Math.sin(b), t) * radius * amount;
+    } else if (shape === 'oval') {
+      dx *= 0.65;
+    }
     sampled.translateX(dx);
     sampled.translateY(dy);
     // Keep the focus plane fixed while shifting the lens across its aperture.
@@ -456,6 +498,7 @@ class ParticleRenderer {
     const bounds = exporting && count > 1 && !reflectionPass ? this.exposureBounds : null;
     const focus = Math.max(camera.near * 2, settings.focus);
     const aperture = focus * settings.depth * 0.007;
+    const bokehShape = aperture > 0 ? settings.bokehShape : 'round';
     const exposure = settings.shutter / (360 * frameRate);
     if (!exporting && (renderer.domElement.width !== width || renderer.domElement.height !== height)) {
       renderer.setSize(width, height, false);
@@ -501,7 +544,7 @@ class ParticleRenderer {
       // Pair positions from different parts of the aperture at the same shutter time.
       const lensIndex = timeIndex + index % lensPasses * timeCount;
       const radius = count === 1 ? 0 : Math.sqrt(((lensIndex * (count - 1)) % count + 0.5) / count);
-      const sampled = this.setLensSample(camera, focus, aperture, radius, lensIndex * GOLDEN_ANGLE);
+      const sampled = this.setLensSample(camera, focus, aperture, radius, lensIndex * GOLDEN_ANGLE, bokehShape);
       this.updateInstances(simulation, time, sampled, settings, width, height, !exporting && fastTrails, bounds);
       if (bounds && !bounds.restrict(accumulation, sampled)) continue;
       const reflections = reflectionPass && this.finish.metalness.value > 0 && this.chips.some(mesh => mesh.count)
@@ -519,10 +562,25 @@ class ParticleRenderer {
     renderer.autoClear = true;
     renderer.setRenderTarget(exporting ? output : null);
     this.backdropMode.value = black ? 3 : showBackdrop ? 2 : Number(!exporting);
-    const composite = exporting && supersampled
-      ? (this.supersampledComposite ??= this.createComposite(resolveSupersampled(texture(accumulation.texture))))
-      : this.composite;
-    (reference?.quad ?? composite).render(renderer);
+    const supersampleOutput = exporting && supersampled;
+    let composite;
+    if (settings.bloom > 0 && this.supportsBloom) {
+      const pass = this.bloomPass ??= nodeObject(new ParticleBloomNode(accumulation));
+      pass.strength.value = settings.bloom;
+      if (reference) {
+        composite = reference.bloomQuad ??= this.createReferenceComposite(reference.texture, pass.rgb);
+      } else if (supersampleOutput) {
+        composite = this.supersampledBloomComposite ??=
+          this.createComposite(resolveSupersampled(texture(accumulation.texture)), pass.rgb);
+      } else {
+        composite = this.bloomComposite ??= this.createComposite(texture(accumulation.texture), pass.rgb);
+      }
+    } else {
+      composite = reference?.quad ?? (supersampleOutput
+        ? (this.supersampledComposite ??= this.createComposite(resolveSupersampled(texture(accumulation.texture))))
+        : this.composite);
+    }
+    composite.render(renderer);
     if (overlay) {
       updateOverlay?.();
       renderer.autoClear = false;
