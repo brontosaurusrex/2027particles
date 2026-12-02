@@ -121,7 +121,7 @@ summary { padding: 13px 15px; font-weight: 650; }
 .check { justify-content: start; }
 .transform { border-top: 1px solid var(--line); margin: 8px 0; }
 .transform summary { padding: 9px 0; }
-#brightness canvas { display: block; width: 100%; height: auto; touch-action: none; cursor: ns-resize; }
+#brightness canvas, #curve-editor canvas { display: block; width: 100%; height: auto; touch-action: none; cursor: ns-resize; }
 .brightness-values { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; margin: 3px 0 9px; }
 .brightness-values label { min-width: 0; color: var(--muted); font-size: .82rem; text-align: center; }
 .brightness-values input { width: 100%; padding: .28rem .15rem; text-align: center; appearance: textfield; }
@@ -171,7 +171,9 @@ dialog progress { width: 100%; margin-top: 14px; }
   .ticks span:not(:first-child):not(:last-child) { display: none; }
 }
 
-.noise-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px; align-items: center; }
+.noise-row { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-columns: auto; grid-auto-flow: column; gap: 5px; align-items: center; }
+.curve-control { min-width: 1.65rem; padding: .36rem .28rem; font-size: .78rem; }
+.curve-control[data-assigned=true] { color: var(--gold); border-color: #735a35; }
 .noise-control { width: 4.25rem; font-size: .78rem; padding-inline: .25rem; }
 .noise-control[data-assigned=true] { color: var(--gold); border-color: #735a35; }
 .noise-source { border: 0; margin: 0 0 10px; padding: 0; }

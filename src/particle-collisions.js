@@ -9,31 +9,34 @@ export class ParticleCollisions {
     this.bounds = [];
   }
 
-  resolve(particles, start, end, bounce) {
+  resolve(particles, start, end, bounce, radiusFor) {
     const { cells, bounds } = this;
     cells.clear();
     let cellSize = 0.05;
-    // Each swept sphere fits within a cell width, so only neighboring cells can meet.
-    for (const { position, previous, size, birth, death } of particles) {
-      if (birth >= end || death <= end) continue;
-      const travel = Math.max(Math.abs(position.x - previous.x), Math.abs(position.y - previous.y),
-        Math.abs(position.z - previous.z));
-      cellSize = Math.max(cellSize, 2 * size + travel);
-    }
-    const midpointScale = 0.5 / cellSize;
     let used = 0;
     for (const particle of particles) {
       if (particle.birth >= end || particle.death <= end) continue;
-      const { position, previous, size } = particle;
+      const { position, previous } = particle;
+      const size = radiusFor ? radiusFor(particle) : particle.size;
       const entry = bounds[used] ?? (bounds[used] = {});
       used++;
       entry.particle = particle;
+      entry.radius = size;
       entry.minX = Math.min(position.x, previous.x) - size;
       entry.minY = Math.min(position.y, previous.y) - size;
       entry.minZ = Math.min(position.z, previous.z) - size;
       entry.maxX = Math.max(position.x, previous.x) + size;
       entry.maxY = Math.max(position.y, previous.y) + size;
       entry.maxZ = Math.max(position.z, previous.z) + size;
+      // Each swept sphere fits within a cell width, so only neighboring cells can meet.
+      const travel = Math.max(Math.abs(position.x - previous.x), Math.abs(position.y - previous.y),
+        Math.abs(position.z - previous.z));
+      cellSize = Math.max(cellSize, 2 * size + travel);
+    }
+    bounds.length = used;
+    const midpointScale = 0.5 / cellSize;
+    for (const entry of bounds) {
+      const { position, previous } = entry.particle;
       const x = Math.floor((position.x + previous.x) * midpointScale);
       const y = Math.floor((position.y + previous.y) * midpointScale);
       const z = Math.floor((position.z + previous.z) * midpointScale);
@@ -45,7 +48,6 @@ export class ParticleCollisions {
       }
       cell.entries.push(entry);
     }
-    bounds.length = used;
     for (const { entries } of cells.values()) entries.sort((a, b) => a.minX - b.minX);
     for (const { x, y, z, entries } of cells.values()) {
       for (let i = 0; i < entries.length; i++) {
@@ -76,7 +78,7 @@ export class ParticleCollisions {
 function resolvePair(first, second, start, end, bounce) {
   if (first.minY > second.maxY || first.maxY < second.minY || first.minZ > second.maxZ || first.maxZ < second.minZ) return;
   const a = first.particle, b = second.particle;
-  const radius = a.size + b.size;
+  const radius = first.radius + second.radius;
   const radiusSquared = radius * radius;
   const dx = b.position.x - a.position.x;
   const dy = b.position.y - a.position.y;
@@ -136,7 +138,7 @@ function resolvePair(first, second, start, end, bounce) {
   nz /= separation;
 
   // Share the impulse according to mass, approximated by particle volume.
-  const massA = a.size ** 3, massB = b.size ** 3;
+  const massA = first.radius ** 3, massB = second.radius ** 3;
   const shareA = massB / (massA + massB);
   const shareB = 1 - shareA;
   const speed = Math.max(0, -(vx * nx + vy * ny + vz * nz));

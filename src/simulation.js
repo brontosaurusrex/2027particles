@@ -2,6 +2,7 @@ import { CatmullRomCurve3, Euler, MathUtils, Quaternion, ShapeUtils, Vector2, Ve
 import { SimplexNoise } from 'three/addons/math/SimplexNoise.js';
 import { DEFAULT_BRIGHTNESS } from './lifetime.js';
 import { ParticleCollisions } from './particle-collisions.js';
+import { curveSettings, curveValue, isEmitterTimelineCurve, particleSizeAt } from './parameter-curves.js';
 import { EMITTER_BOUNDS, FORCE_BOUNDS, MIN_CHIP_SIZE, MAX_TRAIL_MS, WIND_KEYS,
   modulateSettings, modulationValue, noiseValues } from './modulation.js';
 export { MIN_CHIP_SIZE, MAX_TRAIL_MS };
@@ -70,14 +71,14 @@ export function emitterSettings(source = {}) {
     palette = 'original', birthScatter = 0, weldingSparks = 0, trailOnly = false, trailStyle = 'ribbon',
     trail = TRAIL_DEFAULTS.trail, trailWidth = TRAIL_DEFAULTS.trailWidth,
     trailLengthVariation = TRAIL_DEFAULTS.trailLengthVariation, trailWidthVariation = TRAIL_DEFAULTS.trailWidthVariation,
-    noise = {},
+    noise = {}, curves = {},
   } = source;
   return {
     rate, lifetime, lifetimeVariation, size, sizeVariation, speed, speedVariation, launchSpread, hueVariation,
     drawSpeed, drawDirection, smoothing, rotationSpeed, rotationVariation, splitChance, burstSizeVariation,
     brightness: [...brightness], brightnessVariation, sparkleAmount,
     palette, birthScatter, weldingSparks, trailOnly, trailStyle, trail, trailWidth, trailLengthVariation, trailWidthVariation,
-    noise: structuredClone(noise),
+    noise: structuredClone(noise), curves: structuredClone(curves),
   };
 }
 
@@ -399,25 +400,31 @@ function emitterField(emitter, pattern) {
 }
 
 export class Simulation {
-  constructor(settings, emitters, particleShapes, visibleEmitterIds = null, sources = []) {
+  constructor(settings, emitters, particleShapes, visibleEmitterIds = null, sources = [], durationFrames = FRAME_COUNT) {
     this.settings = settings;
     this.noiseSources = sources;
+    this.durationFrames = durationFrames;
     this.simulationNoise = Object.keys(settings.noise ?? {}).length || emitters.some(emitter => Object.keys(emitter.noise ?? {}).length);
-    this.emitters = emitters.map(emitter => ({ ...emitter, ...emitterSampler(emitter), drawDuration: strokeDuration(emitter) }));
+    this.emitters = emitters.map(emitter => ({
+      ...emitter, ...emitterSampler(emitter), drawDuration: strokeDuration(emitter),
+      curves: emitter.curves && Object.keys(emitter.curves).length ? emitter.curves : undefined,
+    }));
     this.shapeChoices = particleShapes.map((_, index) => index);
     this.circleShape = Math.max(0, particleShapes.indexOf('circle'));
     this.visibleEmitterIds = visibleEmitterIds;
     this.collisions = settings.collisions?.enabled ? new ParticleCollisions() : null;
     const sourceId = settings.attractionSourceId ?? null;
-    const fieldEmitters = settings.attraction ? emitters.filter(emitter => sourceId === null || emitter.id === sourceId) : [];
+    const fieldEmitters = (settings.attraction || settings.curves?.attraction)
+      ? emitters.filter(emitter => sourceId === null || emitter.id === sourceId) : [];
     this.emitterFields = fieldEmitters.map(emitter => {
-      const pattern = settings.forceVariation ? new SimplexNoise({
+      const pattern = (settings.forceVariation || settings.curves?.forceVariation) ? new SimplexNoise({
         random: randomSource(settings.seed ^ Math.imul(emitter.id, 0x9e3779b9) ^ 0x5b821ed7),
       }) : null;
       return emitterField(emitter, pattern);
     });
-    this.flowNoise = (settings.flowNoise || settings.noise?.flowNoise?.amount)
+    this.flowNoise = (settings.flowNoise || settings.noise?.flowNoise?.amount || settings.curves?.flowNoise)
       ? new SimplexNoise({ random: randomSource(settings.seed ^ 0xec4d2da7) }) : null;
+    this.dynamicCollisionSize = this.collisions && emitters.some(emitter => emitter.curves?.size || emitter.curves?.sizeVariation);
     this.reset();
   }
 
@@ -445,8 +452,14 @@ export class Simulation {
     }
   }
 
+  progressAt(time) {
+    return Math.max(0, Math.min(1, time / (Math.max(1, this.durationFrames - 1) * STEP)));
+  }
+
   noiseAt(time) {
-    return noiseValues(this.noiseSources, this.settings.seed, time);
+    const progress = this.progressAt(time);
+    const sources = this.noiseSources.map(source => curveSettings(source, progress));
+    return noiseValues(sources, this.settings.seed, time);
   }
 
   tintIndex(emitter) {
@@ -478,6 +491,7 @@ export class Simulation {
     const expansion = 1 + variation;
     const carry = 0.5 - 0.15 * variation;
     const spin = Math.hypot(...parent.spin);
+    const rotating = parent.style.curves?.rotationSpeed || parent.style.curves?.rotationVariation;
     const glintChance = Math.min(1, parent.glintChance * BURST_GLINT_BOOST);
     for (let index = 0; index < burstCount; index++) {
       const z = (2 * (index + 0.5)) / burstCount - 1;
@@ -488,28 +502,36 @@ export class Simulation {
       const velocity = new Vector3(radius * Math.cos(angle), radius * Math.sin(angle), z);
       if (orientation) velocity.applyQuaternion(orientation);
       velocity.multiplyScalar(0.75 * (1.8 + 1.6 * random()) * expansion).addScaledVector(parent.velocity, carry);
-      this.particles.push({
+      const brightnessJitter = 2 * this.fragmentBrightnessRandom() - 1;
+      let spinFactor, sizeFactor, glintRoll;
+      const fragment = {
         birth, death: birth + 0.4 + 0.35 * random(),
         emitterId: parent.emitterId,
         style: parent.style,
         tintIndex: this.tintIndex(parent.style),
         brightness: parent.brightness,
-        brightnessScale: 1 + (2 * this.fragmentBrightnessRandom() - 1) * parent.brightnessVariation,
+        brightnessScale: 1 + brightnessJitter * parent.brightnessVariation,
+        brightnessJitter,
         ...particleHistory(parent.position.clone()),
         velocity,
         trailLengthJitter: 2 * random() - 1,
         trailWidthJitter: 2 * this.trailWidthRandom() - 1,
         rotation: [TAU * random(), TAU * random(), TAU * random()],
-        spin: particleSpin(random, spin * (1 + random())),
-        size: parent.size * (0.4 + 0.22 * random()),
+        spin: particleSpin(random, (rotating ? 1 : spin) * (spinFactor = 1 + random())),
+        size: parent.size * (sizeFactor = 0.4 + 0.22 * random()),
         phase: random() * TAU,
         flashRate: 10 + 12 * random(),
-        glint: random() < glintChance,
+        glint: (glintRoll = random()) < glintChance,
         glintSizeScale: 0.75 + 0.5 * this.glintSizeRandom(),
         shape, shade: parent.shade,
         hueFactor: 2 * ((colorOffset + index / burstCount) % 1) - 1,
         hue: (2 * ((colorOffset + index / burstCount) % 1) - 1) * parent.hueRange,
-      });
+        baseSize: parent.baseSize, baseSizeVariation: parent.baseSizeVariation, sizeJitter: parent.sizeJitter,
+        baseRotationSpeed: parent.baseRotationSpeed, baseRotationVariation: parent.baseRotationVariation,
+        rotationJitter: parent.rotationJitter,
+      };
+      Object.assign(fragment, { spinFactor, sizeFactor, glintRoll, sparkleFactor: BURST_GLINT_BOOST });
+      this.particles.push(fragment);
     }
   }
 
@@ -517,20 +539,22 @@ export class Simulation {
     const start = this.frame * STEP;
     const end = ++this.frame * STEP;
     const signals = this.simulationNoise ? this.noiseAt(start) : [];
+    const timeline = this.progressAt(start);
+    const frameSettings = curveSettings(this.settings, timeline);
     const { gravity, wind, turbulence, drag = 0, attraction = 0, forceVariation = 0, flowNoise = 0 } =
-      modulateSettings(this.settings, FORCE_BOUNDS, signals, ['gravity', 'turbulence', 'drag', 'flowNoise']);
+      modulateSettings(frameSettings, FORCE_BOUNDS, signals, ['gravity', 'turbulence', 'drag', 'flowNoise']);
     const fieldVariation = forceVariation / 100;
-    const forceWind = this.settings.noise ? WIND_KEYS.map((key, axis) =>
-      modulationValue(wind[axis], this.settings.noise[key], FORCE_BOUNDS[key], signals)) : wind;
-    const wave = this.settings.shockwave;
+    const forceWind = WIND_KEYS.map((key, axis) => frameSettings[key] ??
+      modulationValue(wind[axis], frameSettings.noise?.[key], FORCE_BOUNDS[key], signals));
+    const wave = this.settings.shockwave && curveSettings(this.settings.shockwave, timeline);
     const waveActive = wave?.enabled && wave.kick > 0 && wave.time <= end;
     const random = this.random;
     this.particles = this.particles.filter(particle => particle.death > start);
 
     for (const base of this.emitters) {
-      const emitter = modulateSettings(base, EMITTER_BOUNDS, signals);
+      const emitter = modulateSettings(curveSettings(base, timeline, isEmitterTimelineCurve), EMITTER_BOUNDS, signals);
       const { drawDuration } = base;
-      const animatedDraw = base.kind !== 'area' && base.noise?.drawSpeed?.amount;
+      const animatedDraw = base.kind !== 'area' && (base.noise?.drawSpeed?.amount || base.curves?.drawSpeed);
       const tracing = animatedDraw || Number.isFinite(drawDuration);
       const progress = base.reveal;
       const drawRate = emitter.drawSpeed / 100;
@@ -542,10 +566,10 @@ export class Simulation {
         const revealed = progress + STEP * drawRate;
         base.reveal = revealed >= 1 - 1e-8 ? 1 : revealed;
       }
-      if (base.path && base.noise?.smoothing?.amount && !base.primitive) {
+      if (base.path && (base.noise?.smoothing?.amount || base.curves?.smoothing) && !base.primitive) {
         base.currentPath = strokePath(animatedDraw ? { ...emitter, drawSpeed: 1 } : emitter);
       }
-      const animatedRate = base.noise?.rate?.amount;
+      const animatedRate = base.noise?.rate?.amount || base.curves?.rate;
       const countAtStart = animatedRate ? base.emission : start * emitter.rate;
       const countAtEnd = animatedRate ? countAtStart + (activeEnd - start) * emitter.rate : activeEnd * emitter.rate;
       if (animatedRate) base.emission = countAtEnd;
@@ -604,6 +628,10 @@ export class Simulation {
         const lifetime = Math.max(0.001, emitter.lifetime * (1 - lifetimeVariation + 2 * lifetimeVariation * random()));
         const splits = this.splitRandom() < splitChance;
         const splitAge = lifetime * (0.2 + 0.7 * this.splitRandom());
+        const brightnessJitter = 2 * this.brightnessRandom() - 1;
+        const rotationJitter = 2 * this.rotationRandom() - 1;
+        const rotating = base.curves?.rotationSpeed || base.curves?.rotationVariation;
+        let sizeDraw, glintRoll;
         const particle = {
           emitterId: emitter.id,
           style: base,
@@ -615,24 +643,30 @@ export class Simulation {
           burstVariation: burstSizeVariation,
           brightness: emitter.brightness ?? DEFAULT_BRIGHTNESS,
           brightnessVariation,
-          brightnessScale: 1 + (2 * this.brightnessRandom() - 1) * brightnessVariation,
+          brightnessScale: 1 + brightnessJitter * brightnessVariation,
+          brightnessJitter,
           ...particleHistory(position),
           velocity,
           trailLengthJitter: 2 * this.trailRandom() - 1,
           trailWidthJitter: 2 * this.trailWidthRandom() - 1,
           rotation: [TAU * random(), TAU * random(), TAU * random()],
-          spin: particleSpin(random, rotationSpeed * (1 + (2 * this.rotationRandom() - 1) * rotationVariation)),
-          size: emitter.size * MathUtils.lerp(1, 0.38 + 0.95 * random() ** 2, sizeVariation),
+          spin: particleSpin(random, rotating ? 1 : rotationSpeed * (1 + rotationJitter * rotationVariation)),
+          size: emitter.size * MathUtils.lerp(1, 0.38 + 0.95 * (sizeDraw = random()) ** 2, sizeVariation),
           phase: random() * TAU,
           flashRate: 6 + 14 * random(),
-          glint: random() < glintChance,
+          glint: (glintRoll = random()) < glintChance,
           glintChance,
           glintSizeScale: 0.75 + 0.5 * this.glintSizeRandom(),
           shape: this.shapeChoices[Math.floor(random() * this.shapeChoices.length)],
           shade: Math.floor(random() * 5),
           hueRange,
           hueFactor: this.hueRandom() * 2 - 1,
+          baseSize: emitter.size, baseSizeVariation: emitter.sizeVariation, sizeFactor: 1,
+          baseRotationSpeed: emitter.rotationSpeed, baseRotationVariation: emitter.rotationVariation,
+          rotationJitter, spinFactor: 1, sparkleFactor: 1,
         };
+        particle.sizeJitter = 0.38 + 0.95 * sizeDraw ** 2 - 1;
+        particle.glintRoll = glintRoll;
         particle.hue = particle.hueFactor * hueRange;
         this.particles.push(particle);
         const remainingTipBirths = finishes ? last - i : 0;
@@ -644,7 +678,7 @@ export class Simulation {
             velocity: new Vector3(2 * sparks() - 1, 2 * sparks() - 1, 2 * sparks() - 1).multiplyScalar(2.5)
               .addScaledVector(velocity, 0.5),
             death: birth + lifetime / 3, burstAt: Infinity, burstCount: 0,
-            size: particle.size * 0.18, glint: false, shape: this.circleShape,
+            size: particle.size * 0.18, sizeFactor: 0.18, glint: false, sparkleFactor: 0, shape: this.circleShape,
           });
         }
       }
@@ -691,7 +725,12 @@ export class Simulation {
         this.burst(particle, particle.burstAt, burstCount);
       }
     }
-    this.collisions?.resolve(this.particles, start, end, this.settings.collisions.bounce / 100);
+    if (this.collisions) {
+      const collision = this.settings.collisions;
+      const radius = this.dynamicCollisionSize ? particle =>
+        particleSizeAt(particle, (end - particle.birth) / (particle.lifetime ?? particle.death - particle.birth)) : undefined;
+      this.collisions.resolve(this.particles, start, end, curveValue(collision.curves, 'bounce', timeline, collision.bounce) / 100, radius);
+    }
   }
 
   sample(time, visit) {

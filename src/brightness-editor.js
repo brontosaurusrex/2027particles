@@ -2,35 +2,37 @@ import { brightnessAt, DEFAULT_BRIGHTNESS } from './lifetime.js';
 
 const WIDTH = 270;
 const HEIGHT = 112;
-const PLOT = { left: 34, top: 11, width: 226, height: 90 };
+const PLOT = { left: 43, top: 11, width: 217, height: 90 };
 const xFor = age => PLOT.left + age * PLOT.width;
-const yFor = value => PLOT.top + (1 - value / 2) * PLOT.height;
 
-export function mountBrightnessEditor(container, onChange) {
+export function mountCurveEditor(container, onChange, { label, axis, min, max, step, suffix = '', base }) {
+  const yFor = value => PLOT.top + (1 - (value - min) / (max - min)) * PLOT.height;
+  const digits = String(step).split('.')[1]?.length ?? 0;
+  const flat = () => Array(DEFAULT_BRIGHTNESS.length).fill(base);
   const chart = document.createElement('canvas');
   chart.width = WIDTH * 2;
   chart.height = HEIGHT * 2;
-  chart.setAttribute('aria-label', 'Brightness curve. Drag a point or use the fields below.');
+  chart.setAttribute('aria-label', `${label} curve. Drag a point or use the fields below.`);
   chart.setAttribute('role', 'img');
   const context = chart.getContext('2d');
   context.scale(2, 2);
 
   const fields = document.createElement('div');
   fields.className = 'brightness-values';
-  let curve = [...DEFAULT_BRIGHTNESS];
+  let curve = flat();
   const ageAt = index => index / (curve.length - 1);
   const inputs = curve.map((_, index) => {
     const age = `${ageAt(index) * 100}%`;
     const label = document.createElement('label');
     label.append(age);
     const input = document.createElement('input');
-    Object.assign(input, { type: 'number', min: 0, max: 200, step: 1 });
-    input.setAttribute('aria-label', `Brightness at ${age} of lifetime, in percent`);
+    Object.assign(input, { type: 'number', min, max, step: 'any' });
+    input.setAttribute('aria-label', `${label} at ${age} of ${axis}${label === 'Brightness' ? ', in percent' : ''}`);
     input.addEventListener('input', () => {
       if (input.validity.valid && Number.isFinite(input.valueAsNumber)) update(index, input.valueAsNumber);
     });
     input.addEventListener('change', () => {
-      input.value = Math.round(curve[index] * 100);
+      input.value = curve[index];
     });
     label.append(input);
     fields.append(label);
@@ -41,7 +43,7 @@ export function mountBrightnessEditor(container, onChange) {
   reset.type = 'button';
   reset.textContent = 'Reset curve';
   reset.addEventListener('click', () => {
-    setCurve(DEFAULT_BRIGHTNESS);
+    setCurve(flat());
     onChange([...curve]);
   });
   container.append(chart, fields, reset);
@@ -70,13 +72,14 @@ export function mountBrightnessEditor(container, onChange) {
 
   function dragPoint(event) {
     const { y } = chartPoint(event);
-    const value = Math.round((1 - (y - PLOT.top) / PLOT.height) * 200);
+    const raw = min + (1 - (y - PLOT.top) / PLOT.height) * (max - min);
+    const value = Number((min + Math.round((raw - min) / step) * step).toFixed(digits));
     update(drag.index, value);
-    inputs[drag.index].value = Math.round(curve[drag.index] * 100);
+    inputs[drag.index].value = curve[drag.index];
   }
 
   function update(index, value) {
-    curve[index] = Math.max(0, Math.min(200, value)) / 100;
+    curve[index] = Math.max(min, Math.min(max, value));
     draw();
     onChange([...curve]);
   }
@@ -89,19 +92,19 @@ export function mountBrightnessEditor(container, onChange) {
     context.font = '11px system-ui';
     context.textBaseline = 'middle';
     context.lineWidth = 1;
-    for (const level of [0, 1, 2]) {
+    for (const level of [min, (min + max) / 2, max]) {
       const y = yFor(level);
       context.beginPath();
       context.moveTo(PLOT.left, y);
       context.lineTo(xFor(1), y);
       context.stroke();
-      context.fillText(`${level * 100}%`, 2, y);
+      context.fillText(`${Number(level.toPrecision(4))}${suffix}`, 2, y, PLOT.left - 4);
     }
     for (let index = 0; index < curve.length; index++) {
       const x = xFor(ageAt(index));
       context.beginPath();
-      context.moveTo(x, yFor(0));
-      context.lineTo(x, yFor(2));
+      context.moveTo(x, yFor(min));
+      context.lineTo(x, yFor(max));
       context.stroke();
     }
     context.strokeStyle = '#f4c468';
@@ -121,11 +124,18 @@ export function mountBrightnessEditor(container, onChange) {
     });
   }
 
-  function setCurve(values = DEFAULT_BRIGHTNESS) {
+  function setCurve(values = flat()) {
     curve = [...values];
-    inputs.forEach((input, index) => { input.value = Math.round(curve[index] * 100); });
+    inputs.forEach((input, index) => { input.value = curve[index]; });
     draw();
   }
   setCurve();
   return { setCurve };
+}
+
+export function mountBrightnessEditor(container, onChange) {
+  const editor = mountCurveEditor(container, curve => onChange(curve.map(value => value / 100)), {
+    label: 'Brightness', axis: 'lifetime', min: 0, max: 200, step: 1, suffix: '%', base: 100,
+  });
+  return { setCurve: (curve = DEFAULT_BRIGHTNESS) => editor.setCurve(curve.map(value => Number((value * 100).toPrecision(15)))) };
 }

@@ -12,6 +12,7 @@ import { MotionTrails, TRAIL_PARTICLE_LIMIT } from './trails.js';
 import { colorWithPalette, particleTint } from './palette-color.js';
 import { brightnessAt, DEFAULT_BRIGHTNESS } from './lifetime.js';
 import { ExposureBounds } from './exposure-bounds.js';
+import { curveSettings, curveValue, particleSizeAt, particleTurnAt } from './parameter-curves.js';
 
 export const WIDTH = 1920;
 export const HEIGHT = 1080;
@@ -350,14 +351,17 @@ class ParticleRenderer {
   }
 
   frameEffects(simulation, effects, frame) {
-    if (!Object.keys(effects.noise ?? {}).length) return effects;
-    return modulateSettings(effects, EFFECT_BOUNDS, simulation.noiseAt(frame * STEP));
+    const evaluated = curveSettings(effects, simulation.progressAt?.((frame - 1) * STEP) ?? 0);
+    if (!Object.keys(effects.noise ?? {}).length) return evaluated;
+    return modulateSettings(evaluated, EFFECT_BOUNDS, simulation.noiseAt(frame * STEP));
   }
 
   frameCamera(simulation, camera, effects, frame, target) {
-    if (!target || !effects.noise?.focalLength?.amount) return camera;
+    if (!target || (!effects.noise?.focalLength?.amount && !effects.curves?.focalLength)) return camera;
     const base = camera.getFocalLength();
-    const focal = modulationValue(base, effects.noise.focalLength, FOCAL_LENGTH_BOUNDS, simulation.noiseAt(frame * STEP));
+    const focal = effects.curves?.focalLength
+      ? curveValue(effects.curves, 'focalLength', simulation.progressAt((frame - 1) * STEP), base)
+      : modulationValue(base, effects.noise.focalLength, FOCAL_LENGTH_BOUNDS, simulation.noiseAt(frame * STEP));
     const moved = this.animatedCamera.copy(camera, false);
     moved.position.sub(target).multiplyScalar(focal / base).add(target);
     moved.far = Math.max(camera.far, moved.position.distanceTo(target) + 60);
@@ -427,25 +431,32 @@ class ParticleRenderer {
       const lifeScale = Math.min(1, (lifetime - age) * 7 + 0.12);
       const lifeProgress = age / lifetime;
       const opacity = THREE.MathUtils.smoothstep(1 - lifeProgress, 0, 0.75);
-      const brightness = brightnessAt(particle.brightness ?? DEFAULT_BRIGHTNESS, lifeProgress) * particle.brightnessScale;
       const baseStyle = particle.style ?? effects;
+      const curves = baseStyle.curves;
+      const brightnessScale = curves?.brightnessVariation
+        ? 1 + particle.brightnessJitter * curveValue(curves, 'brightnessVariation', lifeProgress, 0) / 100
+        : particle.brightnessScale;
+      const brightness = brightnessAt(particle.brightness ?? DEFAULT_BRIGHTNESS, lifeProgress) * brightnessScale;
       let style = baseStyle;
       if (signals.length && baseStyle.noise) {
         if (!styles.has(baseStyle)) styles.set(baseStyle, modulateSettings(baseStyle, EMITTER_BOUNDS, signals, LIVE_EMITTER_KEYS));
         style = styles.get(baseStyle);
       }
-      const angle = baseStyle.noise?.hueVariation?.amount && particle.hueFactor !== undefined
+      if (curves) style = curveSettings(style, lifeProgress, key => LIVE_EMITTER_KEYS.includes(key));
+      const angle = (curves?.hueVariation || baseStyle.noise?.hueVariation?.amount) && particle.hueFactor !== undefined
         ? particle.hueFactor * THREE.MathUtils.degToRad(style.hueVariation)
         : particle.hue ?? 0;
       const color = GOLD[particle.shade];
+      const chipSize = particleSizeAt(particle, lifeProgress);
+      const turn = curves?.rotationSpeed || curves?.rotationVariation ? particleTurnAt(particle, age, lifetime) : undefined;
       object.position.lerpVectors(particle.previous, particle.position, fraction);
-      trails.add(particle, object.position, time, lifeScale, opacity, brightness, style, angle, color);
+      trails.add(particle, object.position, time, lifeScale, opacity, brightness, style, angle, color, chipSize, turn);
       if (particle.style?.trailOnly) return;
       object.rotation.set(...rotation);
       this.spinAxis.fromArray(spin);
       const spinSpeed = this.spinAxis.length();
-      if (spinSpeed > 0) object.rotateOnAxis(this.spinAxis.divideScalar(spinSpeed), spinSpeed * age);
-      const size = particle.size * lifeScale;
+      if (spinSpeed > 0) object.rotateOnAxis(this.spinAxis.divideScalar(spinSpeed), turn ?? spinSpeed * age);
+      const size = chipSize * lifeScale;
       bounds?.include(object.position, size * chipRadius);
       object.scale.setScalar(size);
       object.updateMatrix();
@@ -457,11 +468,14 @@ class ParticleRenderer {
       mesh.geometry.attributes.lifetimeAppearance.setXYZ(index, opacity, brightness, angle);
       mesh.geometry.attributes.paletteTint.setXYZ(index, ...tint);
 
-      const pulse = particle.glint ? Math.sin(particle.phase + age * particle.flashRate) : 0;
+      const glint = curves?.sparkleAmount
+        ? particle.glintRoll < curveValue(curves, 'sparkleAmount', lifeProgress, 0) / 100 * particle.sparkleFactor
+        : particle.glint;
+      const pulse = glint ? Math.sin(particle.phase + age * particle.flashRate) : 0;
       if (pulse > 0.79) {
-        const glintSize = particle.size * particle.glintSizeScale * lifeScale * (pulse - 0.70) * 7;
+        const glintSize = chipSize * particle.glintSizeScale * lifeScale * (pulse - 0.70) * 7;
         object.position.applyMatrix4(camera.matrixWorldInverse);
-        object.position.z += particle.size * 0.76;
+        object.position.z += chipSize * 0.76;
         object.position.applyMatrix4(camera.matrixWorld);
         object.quaternion.copy(camera.quaternion);
         object.rotateZ(particle.phase * 0.35);

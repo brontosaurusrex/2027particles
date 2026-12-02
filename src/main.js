@@ -15,7 +15,8 @@ import {
 import { renderVectorFrame } from './export-svg.js';
 import { createExportPreview } from './export-preview.js';
 import { playExportChime, prepareExportChime } from './export-sound.js';
-import { mountBrightnessEditor } from './brightness-editor.js';
+import { mountBrightnessEditor, mountCurveEditor } from './brightness-editor.js';
+import { curveValue, isParticleCurve } from './parameter-curves.js';
 import { mountProjectDraft } from './project-draft.js';
 import { mountProjectSlots } from './project-slots.js';
 import { readMovieProject } from './mov-project.js';
@@ -54,15 +55,15 @@ async function start() {
   const forces = {
     gravity: 2.2, wind: [0.35, 0, -0.20], turbulence: 0.90, drag: 1.5,
     attraction: 0, attractionSourceId: null, forceVariation: 0, flowNoise: 0, seed: 2027, noise: {},
-    collisions: { ...COLLISION_DEFAULTS },
-    shockwave: structuredClone(SHOCKWAVE_DEFAULTS),
+    curves: {}, collisions: { ...COLLISION_DEFAULTS, curves: {} },
+    shockwave: { ...structuredClone(SHOCKWAVE_DEFAULTS), curves: {} },
   };
   const effects = {
     depth: 1, shutter: 90, focus: 9.6, bokehShape: 'round', bloom: 0,
     bloomThreshold: DEFAULT_BLOOM_THRESHOLD,
-    ...MATERIAL_DEFAULTS, lighting: 'winter', beveled: true, ssr: true, noise: {},
+    ...MATERIAL_DEFAULTS, lighting: 'winter', beveled: true, ssr: true, noise: {}, curves: {}, referenceDarkening: 60,
   };
-  const noiseSources = structuredClone(NOISE_DEFAULTS);
+  const noiseSources = NOISE_DEFAULTS.map(source => ({ ...source, curves: {} }));
   let activeProjectSlot = null;
   const demo = createEmitter(1, 'line', [
     [-2.4, -0.36], [-1.7, -0.12], [-1.05, 0.15], [-0.45, 0.22], [0.2, 0.17],
@@ -74,13 +75,13 @@ async function start() {
   let nextId = 2;
   let selected = demo;
   let soloEmitterId = null;
-  let simulation = new Simulation(forces, emitters, view.particleShapes, visibleEmitterIds(), noiseSources);
+  let durationFrames = FRAME_COUNT;
+  let simulation = new Simulation(forces, emitters, view.particleShapes, visibleEmitterIds(), noiseSources, durationFrames);
   let playing = true;
   let playStart = performance.now();
   let playFrame = 1;
   let frame = 1;
   let activeRate = FPS;
-  let durationFrames = FRAME_COUNT;
   let frameCount = FRAME_COUNT;
   let dirty = true;
   let ready = false;
@@ -163,7 +164,7 @@ async function start() {
   }
 
   function invalidateSimulation() {
-    simulation = new Simulation(forces, emitters, view.particleShapes, visibleEmitterIds(), noiseSources);
+    simulation = new Simulation(forces, emitters, view.particleShapes, visibleEmitterIds(), noiseSources, durationFrames);
     dirty = true;
   }
 
@@ -222,11 +223,11 @@ async function start() {
       group.quaternion.copy(emitterRotation(emitter));
       const active = emitter === selected || emitter === stroke;
       const tint = active ? 0xf4c468 : 0x9a907a;
-      const animatedByNoise = emitter !== stroke && emitter.kind !== 'area' && emitter.noise?.drawSpeed?.amount;
+      const animatedDraw = emitter !== stroke && emitter.kind !== 'area' && (emitter.noise?.drawSpeed?.amount || emitter.curves?.drawSpeed);
       const path = strokePath(emitter === stroke ? { ...emitter, smoothing: 0, drawSpeed: 0 }
-        : animatedByNoise ? { ...emitter, drawSpeed: 1 } : emitter);
+        : animatedDraw ? { ...emitter, drawSpeed: 1 } : emitter);
       const duration = emitter === stroke ? Infinity : strokeDuration(emitter);
-      const animated = Number.isFinite(duration) || animatedByNoise;
+      const animated = Number.isFinite(duration) || animatedDraw;
       const material = new THREE.LineBasicMaterial({
         color: tint, transparent: true, opacity: animated ? 0.3 : 0.9, depthTest: false,
       });
@@ -242,10 +243,11 @@ async function start() {
         revealed.renderOrder = 4;
         group.add(revealed);
       }
-      const animatedSmoothing = emitter !== stroke && !emitter.primitive && emitter.kind !== 'area' && emitter.noise?.smoothing?.amount;
+      const animatedSmoothing = emitter !== stroke && !emitter.primitive && emitter.kind !== 'area' &&
+        (emitter.noise?.smoothing?.amount || emitter.curves?.smoothing);
       if (revealed || animatedSmoothing) {
         animatedOutlines.push({ line, revealed, path, duration, tip: 0,
-          emitterId: emitter.id, animatedByNoise, animatedSmoothing });
+          emitterId: emitter.id, animatedDraw, animatedSmoothing });
       }
       if (emitter.kind === 'area' && emitter.points.length >= 3 && (emitter !== stroke || emitter.primitive)) {
         const area = new THREE.BufferGeometry().setFromPoints(vertices.slice(0, -1));
@@ -276,8 +278,8 @@ async function start() {
 
   function updateGuideProgress(simulationFrame) {
     for (const outline of animatedOutlines) {
-      const { line, revealed, duration, emitterId, animatedByNoise, animatedSmoothing } = outline;
-      const emitter = animatedByNoise || animatedSmoothing ? simulation.emitters.find(item => item.id === emitterId) : null;
+      const { line, revealed, duration, emitterId, animatedDraw, animatedSmoothing } = outline;
+      const emitter = animatedDraw || animatedSmoothing ? simulation.emitters.find(item => item.id === emitterId) : null;
       if (animatedSmoothing && emitter?.currentPath && outline.path !== emitter.currentPath) {
         outline.path = emitter.currentPath;
         line.geometry.dispose();
@@ -290,7 +292,7 @@ async function start() {
       }
       if (!revealed) continue;
       const { path, tip } = outline;
-      const progress = animatedByNoise ? emitter?.reveal ?? 0 : simulationFrame * STEP / duration;
+      const progress = animatedDraw ? emitter?.reveal ?? 0 : simulationFrame * STEP / duration;
       const { x, y, index } = positionOnStroke(path, progress);
       const positions = revealed.geometry.attributes.position;
       positions.setXYZ(tip, ...path.vertices[tip], 0);
@@ -643,6 +645,68 @@ async function start() {
     noiseDialog.close();
   });
 
+  const curveDialog = $('curve-dialog');
+  const curveControls = new Set();
+  let editingCurve;
+
+  function attachCurve(field, owner, key, onChange, particleAge = false) {
+    const { row, input, label, suffix } = field;
+    const axis = particleAge ? 'particle lifetime' : 'animation time';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'curve-control';
+    button.textContent = 'L';
+    button.title = `Edit ${label} over ${axis}`;
+    button.setAttribute('aria-label', button.title);
+    if (!row.parentElement.classList.contains('noise-row')) {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'noise-row';
+      row.before(wrapper);
+      wrapper.append(row);
+    }
+    row.parentElement.append(button);
+    const refresh = () => {
+      button.dataset.assigned = String(Boolean(owner.curves?.[key]));
+      button.disabled = !ready;
+    };
+    curveControls.add({ button, refresh });
+    refresh();
+    button.addEventListener('click', () => {
+      const assigned = owner.curves?.[key];
+      const base = input.valueAsNumber;
+      const editor = $('curve-editor');
+      editor.replaceChildren();
+      $('curve-title').textContent = `${label} curve`;
+      $('curve-axis').textContent = particleAge ? 'Particle lifetime · Birth to death' : 'Animation time · First to last frame';
+      $('clear-curve').disabled = !assigned;
+      editingCurve = { owner, key, onChange, refresh, values: assigned ?? Array(5).fill(base) };
+      const graph = mountCurveEditor(editor, values => { editingCurve.values = values; }, {
+        label, axis, min: Number(input.min), max: Math.max(Number(input.max), ...(assigned ?? [])),
+        step: Number(input.step), suffix, base,
+      });
+      graph.setCurve(editingCurve.values);
+      curveDialog.showModal();
+    });
+  }
+
+  function saveCurve(clear) {
+    const { owner, key, values, onChange, refresh } = editingCurve;
+    owner.curves ??= {};
+    if (clear) delete owner.curves[key];
+    else owner.curves[key] = values;
+    refresh();
+    onChange();
+    curveDialog.close();
+    if (ready) draft.save();
+  }
+
+  $('clear-curve').addEventListener('click', () => saveCurve(true));
+  $('cancel-curve').addEventListener('click', () => curveDialog.close());
+  $('curve-form').addEventListener('submit', event => {
+    event.preventDefault();
+    saveCurve(false);
+  });
+
   function updateNoiseReadouts(signals) {
     for (const control of noiseControls) {
       if (!control.button.isConnected) {
@@ -651,6 +715,10 @@ async function start() {
       }
       const { owner, key, bounds, input, output, format } = control;
       const assignment = owner.noise?.[key];
+      if (owner.curves?.[key]) {
+        output.value = format(input.valueAsNumber);
+        continue;
+      }
       if (!assignment) continue;
       const value = modulationValue(input.valueAsNumber, assignment, bounds, signals);
       output.value = format(Number(value.toFixed(3)));
@@ -664,7 +732,7 @@ async function start() {
     legend.textContent = `Noise ${index + 1}`;
     section.append(legend);
     $('noise-sources').append(section);
-    return [
+    const fields = [
       range(section, `Noise ${index + 1} rate`, 0.05, 8, 0.05, source.rate, value => {
         source.rate = value;
         invalidateSimulation();
@@ -674,6 +742,9 @@ async function start() {
         invalidateSimulation();
       }, '%'),
     ];
+    attachCurve(fields[0], source, 'rate', invalidateSimulation);
+    attachCurve(fields[1], source, 'detail', invalidateSimulation);
+    return fields;
   });
 
   const brightnessEditor = mountBrightnessEditor($('brightness'), curve => {
@@ -712,6 +783,7 @@ async function start() {
     if (!selected) return;
     const emission = $('emission');
     emission.replaceChildren();
+    for (const control of curveControls) if (!control.button.isConnected) curveControls.delete(control);
     const palette = document.createElement('select');
     palette.setAttribute('aria-label', 'Palette');
     palette.replaceChildren(...Object.entries(PALETTES).map(([value, { label }]) => new Option(label, value)));
@@ -750,6 +822,7 @@ async function start() {
         invalidateSimulation();
       }, suffix, emitterDefaults[key]);
       attachNoise(field, selected, key, EMITTER_BOUNDS[key], invalidateSimulation);
+      attachCurve(field, selected, key, invalidateSimulation, isParticleCurve(key));
       if (title) field.input.title = title;
     }
     const trailStyle = document.createElement('select');
@@ -784,17 +857,23 @@ async function start() {
           invalidateSimulation();
         }, '%', emitterDefaults.smoothing);
         attachNoise(smoothing, selected, 'smoothing', EMITTER_BOUNDS.smoothing, invalidateSimulation);
+        attachCurve(smoothing, selected, 'smoothing', () => { updateGuides(); invalidateSimulation(); });
       }
       const direction = document.createElement('select');
       direction.setAttribute('aria-label', 'Draw direction');
       const revealRate = range(emission, 'Draw speed', 0, 100, 0.5, selected.drawSpeed, value => {
         selected.drawSpeed = value;
-        direction.disabled = value === 0 && !selected.noise?.drawSpeed;
+        direction.disabled = value === 0 && !selected.noise?.drawSpeed && !selected.curves?.drawSpeed;
         updateGuides();
         invalidateSimulation();
       }, '%/s', emitterDefaults.drawSpeed);
       attachNoise(revealRate, selected, 'drawSpeed', EMITTER_BOUNDS.drawSpeed, () => {
-        direction.disabled = selected.drawSpeed === 0 && !selected.noise?.drawSpeed;
+        direction.disabled = selected.drawSpeed === 0 && !selected.noise?.drawSpeed && !selected.curves?.drawSpeed;
+        updateGuides();
+        invalidateSimulation();
+      });
+      attachCurve(revealRate, selected, 'drawSpeed', () => {
+        direction.disabled = selected.drawSpeed === 0 && !selected.noise?.drawSpeed && !selected.curves?.drawSpeed;
         updateGuides();
         invalidateSimulation();
       });
@@ -805,7 +884,7 @@ async function start() {
       direction.replaceChildren(...options.map(([label, value]) => new Option(label, value)));
       direction.value = selected.drawDirection;
       if (!direction.value) direction.value = line ? 'as-drawn' : outlineDirection(selected.points);
-      direction.disabled = selected.drawSpeed === 0 && !selected.noise?.drawSpeed;
+      direction.disabled = selected.drawSpeed === 0 && !selected.noise?.drawSpeed && !selected.curves?.drawSpeed;
       direction.addEventListener('change', () => {
         selected.drawDirection = direction.value;
         updateGuides();
@@ -893,6 +972,9 @@ async function start() {
   const attractionField = forceFields.find(field => field.key === 'attraction');
   attractionField.input.title = 'Positive attracts, negative repels, and zero turns the force off.';
   attractionField.row.after(attractionSource.closest('label'));
+  for (const field of forceFields) {
+    attachCurve(field, forces, typeof field.key === 'number' ? WIND_KEYS[field.key] : field.key, invalidateSimulation);
+  }
   attractionSource.addEventListener('change', () => {
     forces.attractionSourceId = Number(attractionSource.value) || null;
     invalidateSimulation();
@@ -911,6 +993,7 @@ async function start() {
     collisions.bounce = value;
     if (collisions.enabled) invalidateSimulation();
   }, '%');
+  attachCurve(bounce, collisions, 'bounce', invalidateSimulation);
   bounce.input.title = '0% removes the rebound. 100% retains the full rebound.';
   function syncCollisions() {
     collisionsEnabled.checked = collisions.enabled;
@@ -931,6 +1014,7 @@ async function start() {
     ['speed', 'Expansion speed', ...SHOCKWAVE_BOUNDS.speed, 0.1, ' u/s'],
     ['kick', 'Kick', ...SHOCKWAVE_BOUNDS.kick, 0.1, ' u/s'],
   ], invalidateSimulation);
+  for (const field of [shockwaveTime, ...shockwaveStrengths]) attachCurve(field, shockwave, field.key, invalidateSimulation);
   function syncShockwaveTime() {
     shockwaveTime.input.max = Math.max(durationFrames / FPS, shockwave.time, SHOCKWAVE_DEFAULTS.time);
     shockwaveTime.sync();
@@ -962,6 +1046,8 @@ async function start() {
   ], () => { dirty = true; });
   for (const field of effectFields) attachNoise(field, effects, field.key, EFFECT_NOISE_BOUNDS[field.key], () => { dirty = true; });
   attachNoise(focalLengthInput, effects, 'focalLength', FOCAL_LENGTH_BOUNDS, () => { dirty = true; });
+  attachCurve(focalLengthInput, effects, 'focalLength', () => { dirty = true; });
+  for (const field of effectFields) attachCurve(field, effects, field.key, () => { dirty = true; });
   const bokehShape = $('bokeh-shape');
   effectFields[0].row.parentElement.after(bokehShape.closest('label'));
   bokehShape.addEventListener('change', () => {
@@ -972,6 +1058,7 @@ async function start() {
     effects.bloom = value;
     dirty = true;
   });
+  attachCurve(bloomField, effects, 'bloom', () => { dirty = true; });
   bloomField.input.disabled = !view.supportsBloom;
   bloomField.input.title = view.supportsBloom ? 'Adds a halo around bright particles and trails.'
     : 'Bloom requires a floating-point render target.';
@@ -979,6 +1066,7 @@ async function start() {
     effects.bloomThreshold = value;
     dirty = true;
   });
+  attachCurve(bloomThreshold, effects, 'bloomThreshold', () => { dirty = true; });
   bloomThreshold.input.disabled = !view.supportsBloom;
   bloomThreshold.input.title = 'The brightness where Bloom starts. Raise it to limit the glow to brighter highlights.';
   const reflectionLighting = $('reflection-lighting');
@@ -1003,6 +1091,7 @@ async function start() {
     ['metalness', 'Metalness', 0, 1, 0.01], ['roughness', 'Roughness', 0.05, 1, 0.01],
   ], () => { dirty = true; });
   for (const field of surfaceFields) attachNoise(field, effects, field.key, EFFECT_NOISE_BOUNDS[field.key], () => { dirty = true; });
+  for (const field of surfaceFields) attachCurve(field, effects, field.key, () => { dirty = true; });
   effectFields[0].input.title = 'Controls the blur away from the focus distance.';
   const shutterField = range(cameraPanel, 'Shutter angle', 0, 360, 1, effects.shutter, value => {
     effects.shutter = value;
@@ -1018,6 +1107,7 @@ async function start() {
     shutterField.input.title = `${shutterLabel(effects.shutter).split(' · ')[1]} of motion exposure at ${activeRate} fps`;
   }
   attachNoise(shutterField, effects, 'shutter', EFFECT_NOISE_BOUNDS.shutter, () => { dirty = true; }, shutterLabel);
+  attachCurve(shutterField, effects, 'shutter', () => { dirty = true; });
   syncShutterReadout();
   const focus = range(cameraPanel, 'Focus distance', 0.2, 40, 0.01, effects.focus, value => {
     if (pickingFocus) setPickingFocus(false);
@@ -1036,6 +1126,7 @@ async function start() {
   focus.row.replaceWith(focusRow);
   focusRow.append(focusPicker, focus.input, focus.output);
   const focusNoise = attachNoise({ ...focus, row: focusRow }, effects, 'focus', EFFECT_NOISE_BOUNDS.focus, () => { dirty = true; });
+  attachCurve({ ...focus, row: focusRow }, effects, 'focus', () => { dirty = true; });
   focus.input.title = 'Distance from the camera lens to the plane that stays sharp.';
   function syncFocusRange() {
     const distance = camera.position.distanceTo(orbit.target);
@@ -1067,6 +1158,8 @@ async function start() {
       return;
     }
     delete effects.noise.focus;
+    delete effects.curves.focus;
+    for (const { refresh } of curveControls) refresh();
     effects.focus = Number(THREE.MathUtils.clamp(distance, ...EFFECT_NOISE_BOUNDS.focus).toFixed(2));
     syncFocusRange();
     focusNoise.refresh();
@@ -1137,6 +1230,7 @@ async function start() {
     if (count !== frameCount) {
       durationFrames = count * FPS / activeRate;
       syncTimeline();
+      invalidateSimulation();
       seek(frame);
       if (playing) play(false);
     }
@@ -1201,13 +1295,14 @@ async function start() {
   const loadReference = $('load-reference');
   const removeReference = $('remove-reference');
   const referenceSettings = $('reference-settings');
-  const referenceDarkening = 60;
-  view.referenceDarkening.value = referenceDarkening / 100;
-  const referenceField = range(referenceSettings, 'Reference darkening', 0, 100, 1, referenceDarkening, value => {
+  view.referenceDarkening.value = effects.referenceDarkening / 100;
+  const referenceField = range(referenceSettings, 'Reference darkening', 0, 100, 1, effects.referenceDarkening, value => {
+    effects.referenceDarkening = value;
     view.referenceDarkening.value = value / 100;
     dirty = true;
   }, '%');
   attachNoise(referenceField, effects, 'referenceDarkening', EFFECT_NOISE_BOUNDS.referenceDarkening, () => { dirty = true; });
+  attachCurve(referenceField, effects, 'referenceDarkening', () => { dirty = true; });
   loadReference.addEventListener('click', () => referenceFile.click());
   referenceFile.addEventListener('change', async () => {
     const file = referenceFile.files[0];
@@ -1297,9 +1392,11 @@ async function start() {
     const simulationFrame = simulationFrameAtRate(frame, rate);
     const signals = simulation.noiseAt(simulationFrame * STEP);
     updateNoiseReadouts(signals);
-    view.referenceDarkening.value = modulationValue(referenceField.input.valueAsNumber, effects.noise.referenceDarkening,
-      EFFECT_NOISE_BOUNDS.referenceDarkening, signals) / 100;
-    const depth = modulationValue(effects.depth, effects.noise.depth, EFFECT_NOISE_BOUNDS.depth, signals);
+    const timelineProgress = simulation.progressAt((simulationFrame - 1) * STEP);
+    view.referenceDarkening.value = curveValue(effects.curves, 'referenceDarkening', timelineProgress,
+      modulationValue(effects.referenceDarkening, effects.noise.referenceDarkening, EFFECT_NOISE_BOUNDS.referenceDarkening, signals)) / 100;
+    const depth = curveValue(effects.curves, 'depth', timelineProgress,
+      modulationValue(effects.depth, effects.noise.depth, EFFECT_NOISE_BOUNDS.depth, signals));
     let previewSamples = sampleCount;
     if (depth >= 2.5) {
       if (!playing) previewSamples = 16;
@@ -1429,7 +1526,7 @@ async function start() {
   function openExportDialog(dialog, select) {
     if (pickingFocus) setPickingFocus(false);
     previewSamplesAtOpen = lastPreviewSamples;
-    select.closest('label').hidden = effects.depth === 0 && !effects.noise.depth?.amount;
+    select.closest('label').hidden = effects.depth === 0 && !effects.noise.depth?.amount && !effects.curves.depth?.some(value => value > 0);
     select.querySelector('[value="preview"]').textContent =
       `Match preview (${previewSamplesAtOpen} samples)`;
     pause();
@@ -1534,12 +1631,14 @@ async function start() {
     syncShockwave();
     shockwaveStrengths.forEach(field => field.sync());
     Object.assign(effects, project.effects);
+    referenceField.setValue(effects.referenceDarkening);
     project.noiseSources.forEach((source, index) => {
       Object.assign(noiseSources[index], source);
       sourceFields[index * 2].setValue(source.rate);
       sourceFields[index * 2 + 1].setValue(source.detail);
     });
     for (const control of noiseControls) control.refresh();
+    for (const { refresh } of curveControls) refresh();
     shutterField.setValue(effects.shutter);
     forceFields.forEach(field => field.sync());
     seedField.setValue(forces.seed);
@@ -1643,6 +1742,7 @@ async function start() {
     const frameNumber = frame;
     const snapshot = {
       frame: simulationFrameAtRate(frameNumber, activeRate),
+      durationFrames,
       camera: camera.clone(), target: orbit.target.clone(), noiseSources: structuredClone(noiseSources),
       effects: { ...effects },
       frameRate: activeRate,
@@ -1732,6 +1832,7 @@ async function start() {
       const snapshot = {
         camera: camera.clone(), target: orbit.target.clone(), noiseSources: structuredClone(noiseSources),
         frameRate: rate,
+        durationFrames,
         firstFrame,
         frameCount: count,
         renderScale: Number(exportRenderScale.value),
@@ -1843,6 +1944,7 @@ async function start() {
   }
   status.textContent = view.isWebGL ? 'WebGL 2' : 'WebGPU';
   ready = true;
+  for (const { refresh } of curveControls) refresh();
   draft.start();
   focusPicker.disabled = false;
   $('export').disabled = false;
@@ -1928,7 +2030,7 @@ function range(container, label, min, max, step, value, onChange, suffix = '', d
   });
   resetSliderOnRightClick(input, defaultValue);
   return {
-    row, input, output, label, format,
+    row, input, output, label, format, suffix,
     setValue(next) {
       input.value = next;
       updateReadout();

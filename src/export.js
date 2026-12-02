@@ -42,7 +42,8 @@ export async function numberedExportName(filename) {
 }
 
 function exportSampling(snapshot) {
-  if (!(snapshot.effects.depth > 0 || snapshot.effects.noise?.depth?.amount)) return { sampleCount: 16 };
+  if (!(snapshot.effects.depth > 0 || snapshot.effects.noise?.depth?.amount ||
+      snapshot.effects.curves?.depth?.some(value => value > 0))) return { sampleCount: 16 };
   const sampleCount = snapshot.dofSamples ?? FULL_DOF_SAMPLES;
   return sampleCount === HIGH_DOF_SAMPLES
     ? { sampleCount: FULL_DOF_SAMPLES, lensSamplesPerTime: 2 }
@@ -51,7 +52,7 @@ function exportSampling(snapshot) {
 
 export async function renderPrintFrame(view, snapshot, signal, onProgress) {
   const simulation = new Simulation(snapshot.forces, snapshot.emitters, view.particleShapes, snapshot.visibleEmitterIds,
-    snapshot.noiseSources);
+    snapshot.noiseSources, snapshot.durationFrames);
   const camera = snapshot.camera.clone();
   const canvas = new OffscreenCanvas(PRINT_WIDTH, PRINT_HEIGHT);
   const context = canvas.getContext('2d');
@@ -154,7 +155,7 @@ export async function discardDestination(destination) {
 
 export async function renderFrames(view, snapshot, signal, receive, onProgress, onFrame) {
   const simulation = new Simulation(snapshot.forces, snapshot.emitters, view.particleShapes, snapshot.visibleEmitterIds,
-    snapshot.noiseSources);
+    snapshot.noiseSources, snapshot.durationFrames);
   const { firstFrame = 1, frameCount, frameRate } = snapshot;
   const sampling = exportSampling(snapshot);
   const supersampled = snapshot.renderScale === 150;

@@ -29,6 +29,7 @@ export const EFFECT_BOUNDS = {
   metalness: [0, 1], roughness: [0.05, 1],
 };
 export const EFFECT_NOISE_BOUNDS = { ...EFFECT_BOUNDS, focalLength: FOCAL_LENGTH_BOUNDS, referenceDarkening: [0, 100] };
+export const EFFECT_CURVE_BOUNDS = { ...EFFECT_NOISE_BOUNDS, bloom: [0, 2], bloomThreshold: BLOOM_THRESHOLD_BOUNDS };
 export const LIVE_EMITTER_KEYS = ['trail', 'trailWidth', 'trailLengthVariation', 'trailWidthVariation', 'hueVariation'];
 
 function lattice(index, seed) {
@@ -64,7 +65,7 @@ export function modulateSettings(settings, bounds, signals, keys) {
   if (!settings.noise || !signals.length) return settings;
   let result = settings;
   for (const [key, assignment] of Object.entries(settings.noise)) {
-    if (!bounds[key] || !assignment.amount || (keys && !keys.includes(key))) continue;
+    if (!bounds[key] || !assignment.amount || settings.curves?.[key] || (keys && !keys.includes(key))) continue;
     if (result === settings) result = { ...settings };
     result[key] = modulationValue(settings[key], assignment, bounds[key], signals);
   }

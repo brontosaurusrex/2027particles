@@ -66,8 +66,8 @@ export class MotionTrails {
     this.curve.setCamera(camera, width, height);
   }
 
-  add(particle, head, time, scale, opacity, brightness, style, angle, color) {
-    const { historyCount, size, trailLengthJitter = 0, trailWidthJitter = 0 } = particle;
+  add(particle, head, time, scale, opacity, brightness, style, angle, color, size = particle.size, turn) {
+    const { historyCount, trailLengthJitter = 0, trailWidthJitter = 0 } = particle;
     const { trail = 0, trailWidth = 100, trailLengthVariation = 0, trailWidthVariation = 0 } = style;
     const widthScale = trailWidth * (1 + trailWidthVariation / 100 * trailWidthJitter);
     const duration = trail / 1000 * (1 + trailLengthVariation / 100 * trailLengthJitter);
@@ -87,7 +87,7 @@ export class MotionTrails {
       for (let i = 0; i <= segments; i++) this.bounds.include(samples[i], extent);
     }
     if (particleTrail) {
-      this.addParticles(particle, segments, width, opacity, brightness, angle, color, time);
+      this.addParticles(particle, segments, width, opacity, brightness, angle, color, time, turn);
       return;
     }
     const tint = particleTint(particle);
@@ -130,7 +130,7 @@ export class MotionTrails {
     }
   }
 
-  addParticles(particle, segments, width, opacity, brightness, angle, color, time) {
+  addParticles(particle, segments, width, opacity, brightness, angle, color, time, turn) {
     const { particles, distances, particleRotation, particleMatrix, particlePosition, particleScale } = this;
     const { samples, fades } = this.curve;
     const { birth, phase, shape, spin } = particle;
@@ -138,7 +138,7 @@ export class MotionTrails {
     for (let i = 1; i <= segments; i++) distances[i] = distances[i - 1] + samples[i].distanceTo(samples[i - 1]);
     const length = distances[segments];
     const spacing = Math.max(width * 1.75, length / TRAIL_PARTICLE_LIMIT);
-    const headTurn = Math.hypot(...spin) * (time - birth);
+    const headTurn = turn ?? Math.hypot(...spin) * (time - birth);
     let segment = 1;
     for (let slot = 0; slot < TRAIL_PARTICLE_LIMIT; slot++) {
       const noise = Math.sin(phase * 83.1 + slot * 17.7) * 43758.5453;

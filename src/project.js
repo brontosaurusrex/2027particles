@@ -5,7 +5,7 @@ import {
   emitterSettings, validateStroke,
 } from './simulation.js';
 import {
-  BLOOM_THRESHOLD_BOUNDS, CHANNEL_BOUNDS, DEFAULT_BLOOM_THRESHOLD, EFFECT_BOUNDS, EFFECT_NOISE_BOUNDS,
+  BLOOM_THRESHOLD_BOUNDS, CHANNEL_BOUNDS, DEFAULT_BLOOM_THRESHOLD, EFFECT_BOUNDS, EFFECT_CURVE_BOUNDS, EFFECT_NOISE_BOUNDS,
   EMITTER_BOUNDS, FOCAL_LENGTH_BOUNDS, FORCE_BOUNDS,
   MAX_FOCUS_DISTANCE, NOISE_DEFAULTS,
 } from './modulation.js';
@@ -56,6 +56,14 @@ function boundedSettings(value, bounds, label) {
     [key, number(value[key], min, max, `${label} ${key}`)]));
 }
 
+function parameterCurves(value, bounds) {
+  const entries = Object.entries(object(value ?? {}, 'parameter curves'));
+  return Object.fromEntries(entries.map(([key, curve]) => {
+    if (!Object.hasOwn(bounds, key)) invalid('curve parameter');
+    return [key, vector(curve, DEFAULT_BRIGHTNESS.length, ...bounds[key], `${key} curve`)];
+  }));
+}
+
 function assignments(value, bounds) {
   const result = {};
   for (const [key, entry] of Object.entries(object(value ?? {}, 'noise assignments'))) {
@@ -97,6 +105,7 @@ function readEmitter(value, legacyTrails) {
     ...boundedSettings(emitterSettings({ ...legacyTrails, ...emitter, brightness }), EMITTER_BOUNDS, 'emitter'),
     palette: choice(palette, Object.keys(PALETTES), 'emitter palette'),
     noise: assignments(emitter.noise, EMITTER_BOUNDS),
+    curves: parameterCurves(emitter.curves, EMITTER_BOUNDS),
     trailOnly: boolean(emitter.trailOnly ?? false, 'trail only'),
     trailStyle: choice(emitter.trailStyle ?? 'ribbon', ['ribbon', 'particles'], 'trail style'),
     drawDirection: choice(emitter.drawDirection ?? 'as-drawn',
@@ -133,7 +142,10 @@ export function decodeProject(contents) {
   delete effectNoise.scratches;
   const sourceValues = project.noiseSources ?? NOISE_DEFAULTS;
   if (!Array.isArray(sourceValues) || sourceValues.length !== NOISE_DEFAULTS.length) invalid('noise sources');
-  const noiseSources = sourceValues.map(source => boundedSettings(object(source, 'noise source'), CHANNEL_BOUNDS, 'noise source'));
+  const noiseSources = sourceValues.map(source => ({
+    ...boundedSettings(object(source, 'noise source'), CHANNEL_BOUNDS, 'noise source'),
+    curves: parameterCurves(source.curves, CHANNEL_BOUNDS),
+  }));
   const legacyTrails = Object.fromEntries(Object.keys(TRAIL_DEFAULTS).map(key => [key, effects[key] ?? TRAIL_DEFAULTS[key]]));
   const emitters = project.emitters.map(emitter => readEmitter(emitter, legacyTrails));
   const ids = new Set(emitters.map(emitter => emitter.id));
@@ -180,11 +192,14 @@ export function decodeProject(contents) {
       wind: vector(forces.wind, 3, -8, 8, 'wind'),
       seed: integer(forces.seed, 0, 4294967295, 'seed'),
       noise: forceNoise,
+      curves: parameterCurves(forces.curves, FORCE_BOUNDS),
       collisions: {
         enabled: boolean(collisions.enabled, 'particle collisions enabled'),
         bounce: number(collisions.bounce, ...BOUNCE_BOUNDS, 'collision bounce'),
+        curves: parameterCurves(collisions.curves, { bounce: BOUNCE_BOUNDS }),
       },
       shockwave: {
+        curves: parameterCurves(shockwave.curves, SHOCKWAVE_BOUNDS),
         ...boundedSettings(shockwave, SHOCKWAVE_BOUNDS, 'shockwave'),
         enabled: boolean(shockwave.enabled, 'shockwave enabled'),
         center: vector(shockwave.center, 3, -36, 36, 'shockwave center'),
@@ -195,6 +210,8 @@ export function decodeProject(contents) {
       bokehShape: choice(effects.bokehShape ?? 'round', ['round', 'soft-round', 'hexagonal', 'oval'], 'bokeh shape'),
       bloom: number(effects.bloom ?? 0, 0, 2, 'bloom amount'),
       bloomThreshold: number(effects.bloomThreshold ?? DEFAULT_BLOOM_THRESHOLD, ...BLOOM_THRESHOLD_BOUNDS, 'bloom threshold'),
+      referenceDarkening: number(effects.referenceDarkening ?? 60, ...EFFECT_CURVE_BOUNDS.referenceDarkening, 'reference darkening'),
+      curves: parameterCurves(effects.curves, EFFECT_CURVE_BOUNDS),
       lighting: choice(effects.lighting ?? 'winter', ['winter', 'studio'], 'reflection lighting'),
       beveled: boolean(effects.beveled ?? false, 'rounded chip edges'),
       ssr: boolean(effects.ssr ?? false, 'screen-space reflections'),
