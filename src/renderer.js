@@ -547,20 +547,21 @@ class ParticleRenderer {
   draw(simulation, frame, camera, settings, width, height, options) {
     const { renderer, samples, accumulation, sky, output } = this;
     const { exporting, sampleCount, backdrop, black, overlay, updateOverlay, showReference, target, frameRate = FPS,
-      fastTrails = false, supersampled = false, lensSamplesPerTime = 1, sharpPreview = false } = options;
+      fastTrails = false, supersampled = false, lensSamplesPerTime = 1, sharpPreview = false, overlayOnly = false } = options;
+    const drawParticles = exporting || !overlayOnly;
     camera = this.frameCamera(simulation, camera, settings, frame, target);
     settings = this.frameEffects(simulation, settings, frame);
     if (sharpPreview) settings = { ...settings, depth: 0, shutter: 0 };
     this.setLighting(settings.lighting);
-    this.setChipEdges(settings.beveled === true);
+    if (drawParticles) this.setChipEdges(settings.beveled === true);
     const reference = !exporting && showReference ? this.reference : null;
     const environment = backdrop === 'active' ? this.scene.environment : this.environments[backdrop];
     const showBackdrop = environment && !black && !reference;
-    const reflectionPass = settings.ssr && this.supportsSSR
+    const reflectionPass = drawParticles && settings.ssr && this.supportsSSR
       ? (this.reflectionPass ??= this.createReflectionPass()) : null;
     const timeCount = settings.depth || settings.shutter ? sampleCount : 1;
     const lensPasses = settings.depth ? lensSamplesPerTime : 1;
-    const count = timeCount * lensPasses;
+    const count = drawParticles ? timeCount * lensPasses : 0;
     const bounds = exporting && count > 1 && !reflectionPass ? this.exposureBounds : null;
     const focus = Math.max(camera.near * 2, settings.focus);
     const aperture = focus * settings.depth * 0.007;
@@ -569,7 +570,7 @@ class ParticleRenderer {
     if (!exporting && (renderer.domElement.width !== width || renderer.domElement.height !== height)) {
       renderer.setSize(width, height, false);
     }
-    samples.setSize(width, height);
+    if (drawParticles) samples.setSize(width, height);
     reflectionPass?.surface.setSize(width, height);
     accumulation.setSize(width, height);
     if (exporting) output.setSize(supersampled ? WIDTH : width, supersampled ? HEIGHT : height);
@@ -579,7 +580,7 @@ class ParticleRenderer {
       camera.updateProjectionMatrix();
     }
     camera.updateMatrixWorld(true);
-    if (exposure <= STEP) simulation.seek(frame);
+    if (drawParticles && exposure <= STEP) simulation.seek(frame);
 
     renderer.autoClear = true;
     renderer.setClearColor(0, 0);
@@ -600,7 +601,7 @@ class ParticleRenderer {
     accumulation.scissorTest = false;
     renderer.setRenderTarget(accumulation);
     renderer.clear();
-    this.weight.value = 1 / count;
+    if (count) this.weight.value = 1 / count;
     for (let index = 0; index < count; index++) {
       const timeIndex = Math.floor(index / lensPasses);
       const temporalIndex = exposure > STEP ? timeCount - 1 - timeIndex : timeIndex;
@@ -630,7 +631,7 @@ class ParticleRenderer {
     this.backdropMode.value = black ? 3 : showBackdrop ? 2 : Number(!exporting);
     const supersampleOutput = exporting && supersampled;
     let composite;
-    if (settings.bloom > 0 && this.supportsBloom) {
+    if (drawParticles && settings.bloom > 0 && this.supportsBloom) {
       const pass = this.bloomPass ??= nodeObject(new ParticleBloomNode(accumulation));
       pass.strength.value = settings.bloom;
       pass.threshold.value = settings.bloomThreshold ?? DEFAULT_BLOOM_THRESHOLD;

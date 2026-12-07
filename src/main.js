@@ -142,6 +142,8 @@ async function start() {
   const addCurvePointButton = $('add-curve-point');
   const removeCurvePointButton = $('remove-curve-point');
   const curveHandles = $('curve-handles');
+  const curveOnlyPreview = $('curve-only-preview');
+  curveOnlyPreview.addEventListener('change', updateGuides);
   const curvatureField = range($('curve-curvature'), 'Curvature', 0, 100, 1, DEFAULT_CURVE_CURVATURE, value => {
     if (!curveEdit) return;
     curveEdit.curvature = value;
@@ -218,6 +220,11 @@ async function start() {
     return [point.x, point.y];
   }
 
+  function isCurveOnlyPreview() {
+    return curveOnlyPreview.checked && !previewFullscreen && !pickingFocus &&
+      (Boolean(curveEdit) || stroke?.primitive === 'curve');
+  }
+
   function updateGuides() {
     finishEmitterDrag();
     selectedGuide = null;
@@ -229,7 +236,8 @@ async function start() {
       });
       group.removeFromParent();
     }
-    const entries = emitters.filter(emitter => emitter !== curveEdit?.emitter &&
+    const onlyCurve = isCurveOnlyPreview();
+    const entries = onlyCurve ? [] : emitters.filter(emitter => emitter !== curveEdit?.emitter &&
       (emitterVisible(emitter) || (mode === 'move' && emitter === selected)));
     if (stroke?.points.length > 1) entries.push(stroke);
     if (curveEdit) entries.push(curveEdit.preview);
@@ -266,7 +274,7 @@ async function start() {
         animatedOutlines.push({ line, revealed, path, duration, tip: 0,
           emitterId: emitter.id, animatedDraw, animatedSmoothing });
       }
-      if (emitter.kind === 'area' && emitter.points.length >= 3 && (emitter !== stroke || emitter.primitive) &&
+      if (!onlyCurve && emitter.kind === 'area' && emitter.points.length >= 3 && (emitter !== stroke || emitter.primitive) &&
           !(emitter === curveEdit?.preview && (curveEdit.issue || curveEdit.drag))) {
         const area = new THREE.BufferGeometry().setFromPoints(vertices.slice(0, -1));
         area.setIndex(polygonFaces(emitter.points).flat());
@@ -520,11 +528,13 @@ async function start() {
   }
 
   function refreshCurveEdit() {
-    const { anchors, preview, drag, curvature, emitter } = curveEdit;
+    const { anchors, preview, drag, curvature, emitter, selectedIndex } = curveEdit;
     const points = hasCurveEditChanges() ? curvePoints(anchors, preview.kind !== 'line', curvature) : emitter.points;
+    const tooClose = ([x, y], index) => anchors.some(([a, b], other) => other !== index &&
+      (x - a) ** 2 + (y - b) ** 2 < CURVE_POINT_SPACING ** 2);
+    const crowded = drag ? tooClose(anchors[selectedIndex], selectedIndex) : anchors.some(tooClose);
     curveEdit.issue = points.some(([x, y]) => Math.abs(x) > 90 || Math.abs(y) > 90) ? 'Move the point closer to the emitter.' :
-      anchors.some(([x, y], index) => anchors.slice(0, index).some(([a, b]) => Math.hypot(x - a, y - b) < CURVE_POINT_SPACING))
-        ? 'Keep control points a little farther apart.' : (drag ? '' : validateStroke(preview.kind, points));
+      crowded ? 'Keep control points a little farther apart.' : (drag ? '' : validateStroke(preview.kind, points));
     preview.points = points;
     syncCurveEditControls();
     showDrawingHint();
@@ -716,8 +726,11 @@ async function start() {
     }
     if (stroke.primitive === 'curve') {
       canvas.focus({ preventScroll: true });
-      if (curveAnchors.length >= MAX_CURVE_ANCHORS ||
-          curveAnchors.some(([x, y]) => Math.hypot(first[0] - x, first[1] - y) < 0.047)) return;
+      if (curveAnchors.length >= MAX_CURVE_ANCHORS) {
+        $('hint').textContent = `A curve can have up to ${MAX_CURVE_ANCHORS} control points.`;
+        return;
+      }
+      if (curveAnchors.some(([x, y]) => Math.hypot(first[0] - x, first[1] - y) < CURVE_POINT_SPACING)) return;
       curveAnchors.push(first);
       refreshCurve();
       $('hint').textContent = 'Enter to finish · Backspace to undo a point · Esc to cancel.';
@@ -752,7 +765,7 @@ async function start() {
 
   function refreshCurve(cursor) {
     const useCursor = cursor && curveAnchors.length < MAX_CURVE_ANCHORS &&
-      curveAnchors.every(([x, y]) => Math.hypot(cursor[0] - x, cursor[1] - y) >= 0.047);
+      curveAnchors.every(([x, y]) => Math.hypot(cursor[0] - x, cursor[1] - y) >= CURVE_POINT_SPACING);
     const anchors = useCursor ? [...curveAnchors, cursor] : curveAnchors;
     stroke.points = curvePoints(anchors, stroke.kind !== 'line');
     finishCurveButton.hidden = false;
@@ -1684,13 +1697,14 @@ async function start() {
     const width = Math.max(128, Math.round(Math.min(stage.clientWidth * pixelRatio, maxWidth) * scale));
     const height = Math.round(width * HEIGHT / WIDTH);
     dirty = false;
-    shockwaveMarker.visible = shockwave.enabled && !playing;
+    const overlayOnly = isCurveOnlyPreview();
+    shockwaveMarker.visible = shockwave.enabled && !playing && !overlayOnly;
     const showGuides = (mode !== 'orbit' || shockwaveMarker.visible) && !previewFullscreen && !pickingFocus;
 
     const previewCamera = view.draw(simulation, simulationFrame, camera, effects, width, height, {
       exporting: false, sampleCount: previewSamples, backdrop: showHdri ? 'active' : undefined, black, frameRate: rate,
       fastTrails: adaptive, showReference: !previewFullscreen, overlay: showGuides ? guides : null, target: orbit.target,
-      updateOverlay: () => updateGuideProgress(simulationFrame), sharpPreview: pickingFocus,
+      updateOverlay: () => updateGuideProgress(simulationFrame), sharpPreview: pickingFocus, overlayOnly,
     });
     if (curveEdit) drawCurveHandles(previewCamera);
     if (focusClick) applyPickedFocus(previewCamera);
@@ -1828,7 +1842,7 @@ async function start() {
       editor: {
         mode: savedMode === 'shockwave' ? 'orbit' : savedMode, plane: drawingPlane.value, planeOffset: Number(planeOffset.value),
         drawingShape: drawingShape.value,
-        previewQuality: previewQuality.value, frameRate: activeRate,
+        previewQuality: previewQuality.value, frameRate: activeRate, curveOnlyPreview: curveOnlyPreview.checked,
       },
       playback: { frame: simulationFrameAtRate(frame, activeRate), durationFrames, playing, loop: loop.checked },
       exportBackground: exportBackground.value,
@@ -1957,6 +1971,7 @@ async function start() {
     planeOffset.value = project.editor.planeOffset;
     drawingShape.value = project.editor.drawingShape;
     previewQuality.value = project.editor.previewQuality;
+    curveOnlyPreview.checked = project.editor.curveOnlyPreview;
     activeRate = project.editor.frameRate;
     frameRate.value = String(activeRate);
     durationFrames = project.playback.durationFrames;

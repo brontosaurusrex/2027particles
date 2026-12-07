@@ -13,7 +13,9 @@ export const MAX_DURATION_FRAMES = FPS * 60 * 10;
 export const STEP = 1 / FPS;
 export const CAPACITY = 2400;
 export const EMITTER_LIMIT = 32;
-export const MAX_CURVE_ANCHORS = 24;
+export const MAX_CURVE_ANCHORS = 300;
+const MIN_CURVE_SUBDIVISIONS = 4;
+export const MAX_CURVE_PATH_POINTS = MAX_CURVE_ANCHORS * MIN_CURVE_SUBDIVISIONS + 1;
 export const DEFAULT_CURVE_CURVATURE = 100;
 export const TRAIL_HISTORY = Math.ceil(2 * MAX_TRAIL_MS / (1000 * STEP)) + 1;
 export const TRAIL_DEFAULTS = { trail: 110, trailWidth: 100, trailLengthVariation: 0, trailWidthVariation: 0 };
@@ -116,12 +118,16 @@ export function primitivePoints(shape, [cx, cy], [x, y], constrain = false) {
   });
 }
 
+function curveSubdivisions(segments) {
+  return Math.max(MIN_CURVE_SUBDIVISIONS, Math.min(24, Math.floor(511 / segments)));
+}
+
 export function curvePoints(anchors, closed, curvature = DEFAULT_CURVE_CURVATURE) {
   if (anchors.length < 3 || curvature === 0) return anchors;
   const curve = new CatmullRomCurve3(anchors.map(([x, y]) => new Vector3(x, y, 0)), closed);
   const segments = closed ? anchors.length : anchors.length - 1;
   // Use equal subdivisions per section so every clicked anchor lies on the sampled stroke.
-  const stride = Math.min(24, Math.floor(511 / segments));
+  const stride = curveSubdivisions(segments);
   const points = curve.getPoints(segments * stride);
   if (closed) points.pop();
   if (curvature === DEFAULT_CURVE_CURVATURE) return points.map(({ x, y }) => [x, y]);
@@ -144,7 +150,7 @@ export function curveAnchorsFromPoints(points, closed, curvature = DEFAULT_CURVE
   if (points.length <= 2) return points.map(point => [...point]);
   for (let count = 3; count <= MAX_CURVE_ANCHORS; count++) {
     const segments = closed ? count : count - 1;
-    const stride = Math.min(24, Math.floor(511 / segments));
+    const stride = curveSubdivisions(segments);
     if (points.length !== segments * stride + Number(!closed)) continue;
     const anchors = Array.from({ length: count }, (_, index) => [...points[index * stride]]);
     // Two anchor counts can produce the same number of samples. Check the actual spline.

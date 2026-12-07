@@ -1,7 +1,8 @@
 import { DEFAULT_BRIGHTNESS } from './lifetime.js';
 import { BOUNCE_BOUNDS, COLLISION_DEFAULTS } from './particle-collisions.js';
 import {
-  EMITTER_LIMIT, FPS, FRAME_COUNT, MAX_CURVE_ANCHORS, MAX_DURATION_FRAMES, PALETTES, SHOCKWAVE_BOUNDS, SHOCKWAVE_DEFAULTS, TRAIL_DEFAULTS,
+  EMITTER_LIMIT, FPS, FRAME_COUNT, MAX_CURVE_ANCHORS, MAX_CURVE_PATH_POINTS, MAX_DURATION_FRAMES, PALETTES,
+  SHOCKWAVE_BOUNDS, SHOCKWAVE_DEFAULTS, TRAIL_DEFAULTS,
   emitterSettings, validateStroke,
 } from './simulation.js';
 import {
@@ -87,7 +88,8 @@ function readEmitter(value, legacyTrails) {
   const primitive = emitter.primitive === undefined ? undefined :
     drawingShape(emitter.primitive, ['curve', 'circle', 'rectangle'], 'emitter shape');
   if (primitive && primitive !== 'curve' && kind === 'line') invalid('emitter shape');
-  if (!Array.isArray(emitter.points) || emitter.points.length > 512) invalid('emitter path');
+  const maxPoints = primitive === 'curve' ? MAX_CURVE_PATH_POINTS : 512;
+  if (!Array.isArray(emitter.points) || emitter.points.length > maxPoints) invalid('emitter path');
   const limit = primitive === 'curve' ? 90 : 72;
   const points = emitter.points.map(point => vector(point, 2, -limit, limit, 'emitter point'));
   if (validateStroke(kind, points) || !points.some(([x, y]) => x !== points[0][0] || y !== points[0][1])) {
@@ -239,6 +241,7 @@ export function decodeProject(contents) {
       planeOffset: number(editor.planeOffset, -12, 12, 'drawing plane offset'),
       drawingShape: drawingShape(editor.drawingShape ?? 'freehand', ['freehand', 'curve', 'circle', 'rectangle'], 'drawing shape'),
       previewQuality: choice(editor.previewQuality ?? 'auto', ['auto', 'full'], 'preview quality'),
+      curveOnlyPreview: boolean(editor.curveOnlyPreview ?? false, 'curve-only preview'),
       frameRate: choice(editor.frameRate ?? FPS, [25, FPS], 'frame rate'),
     },
     playback: {
