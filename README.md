@@ -19,7 +19,7 @@ To reposition an emitter, select it, click Move, and drag in the viewport. Its g
 
 Choose Curve in Line, Outline, or Area mode. Click to place points on the drawing plane. Use Finish curve or Enter to commit it. Backspace removes the last point while drawing, and Escape cancels the curve.
 
-Select a curve emitter and click **Edit curve** to drag its control points or adjust **Curvature** from 0% for straight segments to 100% for the default smooth spline. Click **Add point** and place a point, or Shift-click to place it directly. The new point goes after the selected point, or on the nearest segment when there is no selection. Use **Remove point** or Delete to remove the selected point. Click **Apply curve** to update the emitter or press Escape to cancel. A curve can have up to 300 control points.
+Select a curve emitter and click **Edit curve** to drag its control points or adjust **Curvature** from 0% for straight segments to 100% for the default smooth spline. Turn on **Add points** and click each location, or Shift-click to insert a single point. New points go after the selection or start on the nearest segment. Turn off **Add points** to switch back to dragging. Use **Remove point** or Delete to remove the selected point. Click **Apply curve** to update the emitter or press Escape to cancel. A curve can have up to 300 control points.
 
 Under **Preview**, turn on **Curve-only preview while drawing or editing** to pause particle rendering and hide the other emitter guides while working on a curve. The full preview returns when you finish or cancel. The setting saves with the project.
 

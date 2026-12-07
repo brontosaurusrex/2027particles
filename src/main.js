@@ -369,10 +369,10 @@ async function start() {
     }
     if (curveEdit) {
       const { adding, issue, selectedIndex } = curveEdit;
-      $('hint').textContent = adding
-        ? (selectedIndex < 0 ? 'Click to place a point on the nearest segment.' :
-          `Click to place a point after point ${selectedIndex + 1}.`)
-        : issue || curveEditHint;
+      $('hint').textContent = issue || (adding
+        ? (selectedIndex < 0 ? 'Click to start on the nearest segment. Apply curve to save.' :
+          `Click to add after point ${selectedIndex + 1}. Apply curve to save.`)
+        : curveEditHint);
       return;
     }
     const primitive = !drawingShape.disabled && drawingShape.value;
@@ -468,7 +468,9 @@ async function start() {
   function syncCurveEditControls() {
     const minCount = curveEdit.emitter.kind === 'line' ? 2 : 3;
     applyCurveEditButton.disabled = Boolean(curveEdit.issue);
-    addCurvePointButton.disabled = curveEdit.anchors.length >= MAX_CURVE_ANCHORS;
+    const atLimit = curveEdit.anchors.length >= MAX_CURVE_ANCHORS;
+    if (atLimit) curveEdit.adding = false;
+    addCurvePointButton.disabled = atLimit;
     addCurvePointButton.setAttribute('aria-pressed', String(curveEdit.adding));
     removeCurvePointButton.disabled = curveEdit.selectedIndex < 0 || curveEdit.anchors.length <= minCount;
     curvatureField.input.disabled = curveEdit.anchors.length < 3;
@@ -575,7 +577,6 @@ async function start() {
     if (anchors.some(([x, y]) => Math.hypot(local[0] - x, local[1] - y) < CURVE_POINT_SPACING)) return;
     const insert = selectedIndex < 0 ? nearestCurveInsertion(local, curveEdit) : selectedIndex + 1;
     anchors.splice(insert, 0, local);
-    curveEdit.adding = false;
     curveEdit.selectedIndex = insert;
     curveEdit.changed = true;
     refreshCurveEdit();
