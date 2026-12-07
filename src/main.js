@@ -368,8 +368,11 @@ async function start() {
       return;
     }
     if (curveEdit) {
-      $('hint').textContent = curveEdit.adding ? 'Click in the viewport to place a point on the curve.' :
-        curveEdit.issue || curveEditHint;
+      const { adding, issue, selectedIndex } = curveEdit;
+      $('hint').textContent = adding
+        ? (selectedIndex < 0 ? 'Click to place a point on the nearest segment.' :
+          `Click to place a point after point ${selectedIndex + 1}.`)
+        : issue || curveEditHint;
       return;
     }
     const primitive = !drawingShape.disabled && drawingShape.value;
@@ -541,13 +544,7 @@ async function start() {
     updateGuides();
   }
 
-  function addCurveEditPoint(local) {
-    const { anchors, preview, curvature } = curveEdit;
-    if (anchors.length >= MAX_CURVE_ANCHORS) {
-      $('hint').textContent = `A curve can have up to ${MAX_CURVE_ANCHORS} control points.`;
-      return;
-    }
-    if (anchors.some(([x, y]) => Math.hypot(local[0] - x, local[1] - y) < CURVE_POINT_SPACING)) return;
+  function nearestCurveInsertion(local, { anchors, preview, curvature }) {
     const closed = preview.kind !== 'line';
     const samples = curvePoints(anchors, closed, curvature);
     const intervals = samples.length - Number(!closed);
@@ -566,6 +563,17 @@ async function start() {
         insert = Math.floor(index * segments / intervals) + 1;
       }
     }
+    return insert;
+  }
+
+  function addCurveEditPoint(local) {
+    const { anchors, selectedIndex } = curveEdit;
+    if (anchors.length >= MAX_CURVE_ANCHORS) {
+      $('hint').textContent = `A curve can have up to ${MAX_CURVE_ANCHORS} control points.`;
+      return;
+    }
+    if (anchors.some(([x, y]) => Math.hypot(local[0] - x, local[1] - y) < CURVE_POINT_SPACING)) return;
+    const insert = selectedIndex < 0 ? nearestCurveInsertion(local, curveEdit) : selectedIndex + 1;
     anchors.splice(insert, 0, local);
     curveEdit.adding = false;
     curveEdit.selectedIndex = insert;
