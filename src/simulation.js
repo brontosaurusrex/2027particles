@@ -14,6 +14,7 @@ export const STEP = 1 / FPS;
 export const CAPACITY = 2400;
 export const EMITTER_LIMIT = 32;
 export const MAX_CURVE_ANCHORS = 24;
+export const DEFAULT_CURVE_CURVATURE = 100;
 export const TRAIL_HISTORY = Math.ceil(2 * MAX_TRAIL_MS / (1000 * STEP)) + 1;
 export const TRAIL_DEFAULTS = { trail: 110, trailWidth: 100, trailLengthVariation: 0, trailWidthVariation: 0 };
 export const SHOCKWAVE_DEFAULTS = { enabled: false, center: [0, 0, 0], time: 1, speed: 8, kick: 5 };
@@ -115,17 +116,31 @@ export function primitivePoints(shape, [cx, cy], [x, y], constrain = false) {
   });
 }
 
-export function curvePoints(anchors, closed) {
-  if (anchors.length < 3) return anchors;
+export function curvePoints(anchors, closed, curvature = DEFAULT_CURVE_CURVATURE) {
+  if (anchors.length < 3 || curvature === 0) return anchors;
   const curve = new CatmullRomCurve3(anchors.map(([x, y]) => new Vector3(x, y, 0)), closed);
   const segments = closed ? anchors.length : anchors.length - 1;
   // Use equal subdivisions per section so every clicked anchor lies on the sampled stroke.
-  const points = curve.getPoints(segments * Math.min(24, Math.floor(511 / segments)));
+  const stride = Math.min(24, Math.floor(511 / segments));
+  const points = curve.getPoints(segments * stride);
   if (closed) points.pop();
-  return points.map(({ x, y }) => [x, y]);
+  if (curvature === DEFAULT_CURVE_CURVATURE) return points.map(({ x, y }) => [x, y]);
+  const amount = curvature / 100;
+  return points.map(({ x, y }, index) => {
+    if (index % stride === 0) return [...anchors[index / stride]];
+    const section = Math.floor(index / stride);
+    const [ax, ay] = anchors[section];
+    const [bx, by] = anchors[(section + 1) % anchors.length];
+    const t = (index % stride) / stride;
+    // Ease along the chord so blending it in keeps the spline tangent at each anchor.
+    const chord = t * t * (3 - 2 * t);
+    return [MathUtils.lerp(MathUtils.lerp(ax, bx, chord), x, amount),
+      MathUtils.lerp(MathUtils.lerp(ay, by, chord), y, amount)];
+  });
 }
 
-export function curveAnchorsFromPoints(points, closed) {
+export function curveAnchorsFromPoints(points, closed, curvature = DEFAULT_CURVE_CURVATURE) {
+  if (curvature === 0 && points.length <= MAX_CURVE_ANCHORS) return points.map(point => [...point]);
   if (points.length <= 2) return points.map(point => [...point]);
   for (let count = 3; count <= MAX_CURVE_ANCHORS; count++) {
     const segments = closed ? count : count - 1;
@@ -133,7 +148,7 @@ export function curveAnchorsFromPoints(points, closed) {
     if (points.length !== segments * stride + Number(!closed)) continue;
     const anchors = Array.from({ length: count }, (_, index) => [...points[index * stride]]);
     // Two anchor counts can produce the same number of samples. Check the actual spline.
-    const samples = curvePoints(anchors, closed);
+    const samples = curvePoints(anchors, closed, curvature);
     if (samples.every(([x, y], index) => Math.hypot(x - points[index][0], y - points[index][1]) < 1e-8)) return anchors;
   }
   const count = Math.min(points.length, MAX_CURVE_ANCHORS);

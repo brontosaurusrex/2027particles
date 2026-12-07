@@ -3,7 +3,8 @@ import * as THREE from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createRenderer, WIDTH, HEIGHT } from './renderer.js';
 import {
-  EMITTER_LIMIT, FRAME_COUNT, FPS, MAX_CURVE_ANCHORS, MAX_DURATION_FRAMES, MAX_TRAIL_MS, MIN_CHIP_SIZE, PALETTES,
+  DEFAULT_CURVE_CURVATURE, EMITTER_LIMIT, FRAME_COUNT, FPS, MAX_CURVE_ANCHORS, MAX_DURATION_FRAMES, MAX_TRAIL_MS,
+  MIN_CHIP_SIZE, PALETTES,
   SHOCKWAVE_BOUNDS, SHOCKWAVE_DEFAULTS, STEP, Simulation,
   createEmitter, curveAnchorsFromPoints, curvePoints, emitterRotation, emitterSettings, frameAtRate, frameCountAtRate, outlineDirection,
   polygonFaces, positionOnStroke, primitivePoints, simulationFrameAtRate, strokeDuration, strokePath, validateStroke,
@@ -141,6 +142,11 @@ async function start() {
   const addCurvePointButton = $('add-curve-point');
   const removeCurvePointButton = $('remove-curve-point');
   const curveHandles = $('curve-handles');
+  const curvatureField = range($('curve-curvature'), 'Curvature', 0, 100, 1, DEFAULT_CURVE_CURVATURE, value => {
+    if (!curveEdit) return;
+    curveEdit.curvature = value;
+    refreshCurveEdit();
+  }, '%');
 
   function setLens(value, keepFraming = false) {
     if (keepFraming) {
@@ -429,18 +435,20 @@ async function start() {
     discardCurve();
     finishEmitterDrag();
     pause();
+    const curvature = selected.curvature ?? DEFAULT_CURVE_CURVATURE;
     const anchors = selected.anchors?.map(anchor => [...anchor]) ??
-      curveAnchorsFromPoints(selected.points, selected.kind !== 'line');
+      curveAnchorsFromPoints(selected.points, selected.kind !== 'line', curvature);
     const transform = new THREE.Object3D();
     transform.position.fromArray(selected.position);
     transform.quaternion.copy(emitterRotation(selected));
     transform.updateMatrixWorld(true);
     const facing = new THREE.Vector3(0, 0, 1).applyQuaternion(transform.quaternion);
     curveEdit = {
-      emitter: selected, preview: { ...selected }, anchors, transform, facing,
+      emitter: selected, preview: { ...selected }, anchors, curvature, transform, facing,
       plane: new THREE.Plane().setFromNormalAndCoplanarPoint(facing, transform.position),
       previousMode: mode, selectedIndex: -1, drag: null, issue: '', changed: false, adding: false,
     };
+    curvatureField.setValue(curvature);
     syncCurveEditControls();
     setMode('edit-curve');
     canvas.focus({ preventScroll: true });
@@ -452,11 +460,15 @@ async function start() {
     addCurvePointButton.disabled = curveEdit.anchors.length >= MAX_CURVE_ANCHORS;
     addCurvePointButton.setAttribute('aria-pressed', String(curveEdit.adding));
     removeCurvePointButton.disabled = curveEdit.selectedIndex < 0 || curveEdit.anchors.length <= minCount;
+    curvatureField.input.disabled = curveEdit.anchors.length < 3;
+    curvatureField.input.title = curvatureField.input.disabled ? 'Add a third point to bend the curve.' :
+      '0% joins control points with straight segments. 100% uses the default smooth spline.';
   }
 
   function finishCurveEdit(apply = false) {
     if (!curveEdit || (apply && curveEdit.issue)) return;
-    const { emitter, anchors, preview, previousMode, changed } = curveEdit;
+    const { emitter, anchors, curvature, preview, previousMode } = curveEdit;
+    const changed = hasCurveEditChanges();
     if (apply && changed) {
       const issue = validateStroke(emitter.kind, preview.points);
       if (issue) {
@@ -467,10 +479,16 @@ async function start() {
       }
       emitter.points = preview.points;
       emitter.anchors = anchors;
+      if (curvature === DEFAULT_CURVE_CURVATURE) delete emitter.curvature;
+      else emitter.curvature = curvature;
       invalidateSimulation();
     }
     setMode(previousMode);
     if (apply && changed) draft.save();
+  }
+
+  function hasCurveEditChanges() {
+    return curveEdit.changed || curveEdit.curvature !== (curveEdit.emitter.curvature ?? DEFAULT_CURVE_CURVATURE);
   }
 
   function curveEditPoint(event) {
@@ -502,8 +520,8 @@ async function start() {
   }
 
   function refreshCurveEdit() {
-    const { anchors, preview, drag } = curveEdit;
-    const points = curvePoints(anchors, preview.kind !== 'line');
+    const { anchors, preview, drag, curvature, emitter } = curveEdit;
+    const points = hasCurveEditChanges() ? curvePoints(anchors, preview.kind !== 'line', curvature) : emitter.points;
     curveEdit.issue = points.some(([x, y]) => Math.abs(x) > 90 || Math.abs(y) > 90) ? 'Move the point closer to the emitter.' :
       anchors.some(([x, y], index) => anchors.slice(0, index).some(([a, b]) => Math.hypot(x - a, y - b) < CURVE_POINT_SPACING))
         ? 'Keep control points a little farther apart.' : (drag ? '' : validateStroke(preview.kind, points));
@@ -514,14 +532,14 @@ async function start() {
   }
 
   function addCurveEditPoint(local) {
-    const { anchors, preview } = curveEdit;
+    const { anchors, preview, curvature } = curveEdit;
     if (anchors.length >= MAX_CURVE_ANCHORS) {
       $('hint').textContent = `A curve can have up to ${MAX_CURVE_ANCHORS} control points.`;
       return;
     }
     if (anchors.some(([x, y]) => Math.hypot(local[0] - x, local[1] - y) < CURVE_POINT_SPACING)) return;
     const closed = preview.kind !== 'line';
-    const samples = curvePoints(anchors, closed);
+    const samples = curvePoints(anchors, closed, curvature);
     const intervals = samples.length - Number(!closed);
     const segments = anchors.length - Number(!closed);
     let best = Infinity;

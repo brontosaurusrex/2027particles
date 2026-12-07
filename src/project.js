@@ -99,6 +99,8 @@ function readEmitter(value, legacyTrails) {
         emitter.anchors.length > MAX_CURVE_ANCHORS) invalid('curve control points');
     anchors = emitter.anchors.map(point => vector(point, 2, -limit, limit, 'curve control point'));
   }
+  const curvature = primitive === 'curve' && emitter.curvature !== undefined
+    ? number(emitter.curvature, 0, 100, 'curve curvature') : undefined;
   const brightness = vector(emitter.brightness ?? DEFAULT_BRIGHTNESS, DEFAULT_BRIGHTNESS.length, 0, 2, 'brightness curve');
   const palette = ['red', 'green', 'gold'].includes(emitter.palette) ? 'festive' : emitter.palette ?? 'original';
   return {
@@ -106,6 +108,7 @@ function readEmitter(value, legacyTrails) {
     muted: boolean(emitter.muted ?? false, 'emitter mute state'),
     ...(primitive ? { primitive } : {}),
     ...(anchors ? { anchors } : {}),
+    ...(curvature === undefined ? {} : { curvature }),
     position: vector(emitter.position, 3, primitive === 'curve' ? -40 : -36,
       primitive === 'curve' ? 40 : 36, 'emitter position'),
     rotation: vector(emitter.rotation, 3, -360, 360, 'emitter rotation'),
