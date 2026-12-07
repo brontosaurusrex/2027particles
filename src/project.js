@@ -1,7 +1,7 @@
 import { DEFAULT_BRIGHTNESS } from './lifetime.js';
 import { BOUNCE_BOUNDS, COLLISION_DEFAULTS } from './particle-collisions.js';
 import {
-  EMITTER_LIMIT, FPS, FRAME_COUNT, MAX_DURATION_FRAMES, PALETTES, SHOCKWAVE_BOUNDS, SHOCKWAVE_DEFAULTS, TRAIL_DEFAULTS,
+  EMITTER_LIMIT, FPS, FRAME_COUNT, MAX_CURVE_ANCHORS, MAX_DURATION_FRAMES, PALETTES, SHOCKWAVE_BOUNDS, SHOCKWAVE_DEFAULTS, TRAIL_DEFAULTS,
   emitterSettings, validateStroke,
 } from './simulation.js';
 import {
@@ -93,12 +93,19 @@ function readEmitter(value, legacyTrails) {
   if (validateStroke(kind, points) || !points.some(([x, y]) => x !== points[0][0] || y !== points[0][1])) {
     invalid('emitter path');
   }
+  let anchors;
+  if (primitive === 'curve' && emitter.anchors !== undefined) {
+    if (!Array.isArray(emitter.anchors) || emitter.anchors.length < (kind === 'line' ? 2 : 3) ||
+        emitter.anchors.length > MAX_CURVE_ANCHORS) invalid('curve control points');
+    anchors = emitter.anchors.map(point => vector(point, 2, -limit, limit, 'curve control point'));
+  }
   const brightness = vector(emitter.brightness ?? DEFAULT_BRIGHTNESS, DEFAULT_BRIGHTNESS.length, 0, 2, 'brightness curve');
   const palette = ['red', 'green', 'gold'].includes(emitter.palette) ? 'festive' : emitter.palette ?? 'original';
   return {
     id, kind, points,
     muted: boolean(emitter.muted ?? false, 'emitter mute state'),
     ...(primitive ? { primitive } : {}),
+    ...(anchors ? { anchors } : {}),
     position: vector(emitter.position, 3, primitive === 'curve' ? -40 : -36,
       primitive === 'curve' ? 40 : 36, 'emitter position'),
     rotation: vector(emitter.rotation, 3, -360, 360, 'emitter rotation'),

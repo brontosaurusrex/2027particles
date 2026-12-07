@@ -3,9 +3,9 @@ import * as THREE from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createRenderer, WIDTH, HEIGHT } from './renderer.js';
 import {
-  EMITTER_LIMIT, FRAME_COUNT, FPS, MAX_DURATION_FRAMES, MAX_TRAIL_MS, MIN_CHIP_SIZE, PALETTES,
+  EMITTER_LIMIT, FRAME_COUNT, FPS, MAX_CURVE_ANCHORS, MAX_DURATION_FRAMES, MAX_TRAIL_MS, MIN_CHIP_SIZE, PALETTES,
   SHOCKWAVE_BOUNDS, SHOCKWAVE_DEFAULTS, STEP, Simulation,
-  createEmitter, curvePoints, emitterRotation, emitterSettings, frameAtRate, frameCountAtRate, outlineDirection,
+  createEmitter, curveAnchorsFromPoints, curvePoints, emitterRotation, emitterSettings, frameAtRate, frameCountAtRate, outlineDirection,
   polygonFaces, positionOnStroke, primitivePoints, simulationFrameAtRate, strokeDuration, strokePath, validateStroke,
 } from './simulation.js';
 import {
@@ -42,7 +42,8 @@ const hints = {
   shockwave: 'Click the drawing plane to place the shockwave center. Esc cancels.',
 };
 const planeAngles = { xy: [0, 0, 0], xz: [-90, 0, 0], yz: [0, 90, 0] };
-const MAX_CURVE_ANCHORS = 24;
+const CURVE_POINT_SPACING = 0.047;
+const curveEditHint = 'Drag a point · Shift-click to add · Delete to remove';
 const emitterDefaults = emitterSettings();
 
 async function start() {
@@ -98,6 +99,7 @@ async function start() {
   let selectedGuide;
   let emitterDrag;
   let curveAnchors = [];
+  let curveEdit = null;
   let exporting = null;
   let printExport = null;
   let downloadURL;
@@ -133,6 +135,12 @@ async function start() {
   const planeOffset = $('plane-offset');
   const drawingShape = $('drawing-shape');
   const finishCurveButton = $('finish-curve');
+  const curveEditButton = $('edit-emitter-curve');
+  const curveEditActions = $('curve-edit-actions');
+  const applyCurveEditButton = $('apply-curve-edit');
+  const addCurvePointButton = $('add-curve-point');
+  const removeCurvePointButton = $('remove-curve-point');
+  const curveHandles = $('curve-handles');
 
   function setLens(value, keepFraming = false) {
     if (keepFraming) {
@@ -215,18 +223,21 @@ async function start() {
       });
       group.removeFromParent();
     }
-    const entries = emitters.filter(emitter => emitterVisible(emitter) || (mode === 'move' && emitter === selected));
+    const entries = emitters.filter(emitter => emitter !== curveEdit?.emitter &&
+      (emitterVisible(emitter) || (mode === 'move' && emitter === selected)));
     if (stroke?.points.length > 1) entries.push(stroke);
+    if (curveEdit) entries.push(curveEdit.preview);
     for (const emitter of entries) {
       const group = new THREE.Group();
       group.position.set(...emitter.position);
       group.quaternion.copy(emitterRotation(emitter));
-      const active = emitter === selected || emitter === stroke;
+      const drafting = emitter === stroke || emitter === curveEdit?.preview;
+      const active = emitter === selected || drafting;
       const tint = active ? 0xf4c468 : 0x9a907a;
-      const animatedDraw = emitter !== stroke && emitter.kind !== 'area' && (emitter.noise?.drawSpeed?.amount || emitter.curves?.drawSpeed);
-      const path = strokePath(emitter === stroke ? { ...emitter, smoothing: 0, drawSpeed: 0 }
+      const animatedDraw = !drafting && emitter.kind !== 'area' && (emitter.noise?.drawSpeed?.amount || emitter.curves?.drawSpeed);
+      const path = strokePath(drafting ? { ...emitter, smoothing: 0, drawSpeed: 0 }
         : animatedDraw ? { ...emitter, drawSpeed: 1 } : emitter);
-      const duration = emitter === stroke ? Infinity : strokeDuration(emitter);
+      const duration = drafting ? Infinity : strokeDuration(emitter);
       const animated = Number.isFinite(duration) || animatedDraw;
       const material = new THREE.LineBasicMaterial({
         color: tint, transparent: true, opacity: animated ? 0.3 : 0.9, depthTest: false,
@@ -243,13 +254,14 @@ async function start() {
         revealed.renderOrder = 4;
         group.add(revealed);
       }
-      const animatedSmoothing = emitter !== stroke && !emitter.primitive && emitter.kind !== 'area' &&
+      const animatedSmoothing = !drafting && !emitter.primitive && emitter.kind !== 'area' &&
         (emitter.noise?.smoothing?.amount || emitter.curves?.smoothing);
       if (revealed || animatedSmoothing) {
         animatedOutlines.push({ line, revealed, path, duration, tip: 0,
           emitterId: emitter.id, animatedDraw, animatedSmoothing });
       }
-      if (emitter.kind === 'area' && emitter.points.length >= 3 && (emitter !== stroke || emitter.primitive)) {
+      if (emitter.kind === 'area' && emitter.points.length >= 3 && (emitter !== stroke || emitter.primitive) &&
+          !(emitter === curveEdit?.preview && (curveEdit.issue || curveEdit.drag))) {
         const area = new THREE.BufferGeometry().setFromPoints(vertices.slice(0, -1));
         area.setIndex(polygonFaces(emitter.points).flat());
         const fill = new THREE.Mesh(area, new THREE.MeshBasicMaterial({
@@ -306,22 +318,30 @@ async function start() {
   function setMode(value) {
     if (pickingFocus) setPickingFocus(false);
     if (mode !== value) discardCurve();
-    const wasMoving = mode === 'move';
+    const wasEditing = mode === 'move' || mode === 'edit-curve';
+    if (curveEdit && value !== 'edit-curve') {
+      const { drag } = curveEdit;
+      curveEdit = null;
+      if (drag && canvas.hasPointerCapture(drag.pointerId)) canvas.releasePointerCapture(drag.pointerId);
+    }
     mode = value;
     const moving = mode === 'move';
+    const editing = mode === 'edit-curve';
     const placing = mode === 'shockwave';
-    const drawing = mode !== 'orbit' && !moving && !placing;
+    const drawing = mode !== 'orbit' && !moving && !editing && !placing;
     orbit.enabled = previewFullscreen || mode === 'orbit';
     workPlane.visible = drawing || placing;
-    outlines.visible = drawing || moving;
-    if (moving || wasMoving) updateGuides();
+    outlines.visible = drawing || moving || editing;
+    if (moving || wasEditing || editing) updateGuides();
     drawingShape.disabled = !drawing;
     for (const primitive of ['circle', 'rectangle']) {
       drawingShape.querySelector(`[value=${primitive}]`).disabled = mode === 'line';
     }
     if (drawingShape.selectedOptions[0]?.disabled) drawingShape.value = 'freehand';
-    stage.dataset.draw = String(drawing || placing);
+    stage.dataset.draw = String(drawing || placing || editing);
     stage.dataset.move = String(moving);
+    curveEditActions.hidden = curveHandles.hidden = !editing;
+    curveEditButton.setAttribute('aria-pressed', String(editing));
     document.querySelectorAll('[data-mode]').forEach(button =>
       button.setAttribute('aria-pressed', String(button.dataset.mode === mode)));
     showDrawingHint();
@@ -331,6 +351,11 @@ async function start() {
   function showDrawingHint() {
     if (pickingFocus) {
       $('hint').textContent = 'Click a particle to set focus. Esc cancels.';
+      return;
+    }
+    if (curveEdit) {
+      $('hint').textContent = curveEdit.adding ? 'Click in the viewport to place a point on the curve.' :
+        curveEdit.issue || curveEditHint;
       return;
     }
     const primitive = !drawingShape.disabled && drawingShape.value;
@@ -379,6 +404,7 @@ async function start() {
     if (active) {
       finishEmitterDrag();
       discardCurve();
+      if (curveEdit) setMode(curveEdit.previousMode);
     }
     fullscreen.setAttribute('aria-pressed', String(active));
     (active ? viewport : fullscreen).focus({ preventScroll: true });
@@ -393,6 +419,196 @@ async function start() {
 
   const canvas = renderer.domElement;
   canvas.tabIndex = -1;
+
+  function startCurveEdit() {
+    if (!ready || selected?.primitive !== 'curve') return;
+    if (curveEdit) {
+      finishCurveEdit();
+      return;
+    }
+    discardCurve();
+    finishEmitterDrag();
+    pause();
+    const anchors = selected.anchors?.map(anchor => [...anchor]) ??
+      curveAnchorsFromPoints(selected.points, selected.kind !== 'line');
+    const transform = new THREE.Object3D();
+    transform.position.fromArray(selected.position);
+    transform.quaternion.copy(emitterRotation(selected));
+    transform.updateMatrixWorld(true);
+    const facing = new THREE.Vector3(0, 0, 1).applyQuaternion(transform.quaternion);
+    curveEdit = {
+      emitter: selected, preview: { ...selected }, anchors, transform, facing,
+      plane: new THREE.Plane().setFromNormalAndCoplanarPoint(facing, transform.position),
+      previousMode: mode, selectedIndex: -1, drag: null, issue: '', changed: false, adding: false,
+    };
+    syncCurveEditControls();
+    setMode('edit-curve');
+    canvas.focus({ preventScroll: true });
+  }
+
+  function syncCurveEditControls() {
+    const minCount = curveEdit.emitter.kind === 'line' ? 2 : 3;
+    applyCurveEditButton.disabled = Boolean(curveEdit.issue);
+    addCurvePointButton.disabled = curveEdit.anchors.length >= MAX_CURVE_ANCHORS;
+    addCurvePointButton.setAttribute('aria-pressed', String(curveEdit.adding));
+    removeCurvePointButton.disabled = curveEdit.selectedIndex < 0 || curveEdit.anchors.length <= minCount;
+  }
+
+  function finishCurveEdit(apply = false) {
+    if (!curveEdit || (apply && curveEdit.issue)) return;
+    const { emitter, anchors, preview, previousMode, changed } = curveEdit;
+    if (apply && changed) {
+      const issue = validateStroke(emitter.kind, preview.points);
+      if (issue) {
+        curveEdit.issue = issue;
+        syncCurveEditControls();
+        showDrawingHint();
+        return;
+      }
+      emitter.points = preview.points;
+      emitter.anchors = anchors;
+      invalidateSimulation();
+    }
+    setMode(previousMode);
+    if (apply && changed) draft.save();
+  }
+
+  function curveEditPoint(event) {
+    const activeCamera = setPointerRay(event);
+    if (Math.abs(ray.ray.direction.dot(curveEdit.facing)) < 0.045 || !ray.ray.intersectPlane(curveEdit.plane, point)) return null;
+    const depth = -cameraPoint.copy(point).applyMatrix4(activeCamera.matrixWorldInverse).z;
+    if (depth < activeCamera.near || depth > activeCamera.far) return null;
+    curveEdit.transform.worldToLocal(point);
+    return [point.x, point.y];
+  }
+
+  function drawCurveHandles(activeCamera) {
+    const { anchors, transform, selectedIndex } = curveEdit;
+    if (curveHandles.children.length !== anchors.length) {
+      curveHandles.replaceChildren(...anchors.map(() => document.createElement('span')));
+    }
+    const positions = anchors.map(([x, y], index) => {
+      transform.localToWorld(point.set(x, y, 0));
+      const depth = -cameraPoint.copy(point).applyMatrix4(activeCamera.matrixWorldInverse).z;
+      point.project(activeCamera);
+      const marker = curveHandles.children[index];
+      marker.hidden = depth < activeCamera.near || depth > activeCamera.far || Math.abs(point.x) > 1 || Math.abs(point.y) > 1;
+      marker.style.left = `${(point.x + 1) * 50}%`;
+      marker.style.top = `${(1 - point.y) * 50}%`;
+      marker.dataset.selected = String(index === selectedIndex);
+      return marker.hidden ? null : [(point.x + 1) / 2, (1 - point.y) / 2];
+    });
+    return positions;
+  }
+
+  function refreshCurveEdit() {
+    const { anchors, preview, drag } = curveEdit;
+    const points = curvePoints(anchors, preview.kind !== 'line');
+    curveEdit.issue = points.some(([x, y]) => Math.abs(x) > 90 || Math.abs(y) > 90) ? 'Move the point closer to the emitter.' :
+      anchors.some(([x, y], index) => anchors.slice(0, index).some(([a, b]) => Math.hypot(x - a, y - b) < CURVE_POINT_SPACING))
+        ? 'Keep control points a little farther apart.' : (drag ? '' : validateStroke(preview.kind, points));
+    preview.points = points;
+    syncCurveEditControls();
+    showDrawingHint();
+    updateGuides();
+  }
+
+  function addCurveEditPoint(local) {
+    const { anchors, preview } = curveEdit;
+    if (anchors.length >= MAX_CURVE_ANCHORS) {
+      $('hint').textContent = `A curve can have up to ${MAX_CURVE_ANCHORS} control points.`;
+      return;
+    }
+    if (anchors.some(([x, y]) => Math.hypot(local[0] - x, local[1] - y) < CURVE_POINT_SPACING)) return;
+    const closed = preview.kind !== 'line';
+    const samples = curvePoints(anchors, closed);
+    const intervals = samples.length - Number(!closed);
+    const segments = anchors.length - Number(!closed);
+    let best = Infinity;
+    let insert = 1;
+    for (let index = 0; index < intervals; index++) {
+      const [x, y] = samples[index];
+      const [right, top] = samples[(index + 1) % samples.length];
+      const dx = right - x, dy = top - y;
+      const length = dx * dx + dy * dy;
+      const t = length ? THREE.MathUtils.clamp(((local[0] - x) * dx + (local[1] - y) * dy) / length, 0, 1) : 0;
+      const distance = (local[0] - x - t * dx) ** 2 + (local[1] - y - t * dy) ** 2;
+      if (distance < best) {
+        best = distance;
+        insert = Math.floor(index * segments / intervals) + 1;
+      }
+    }
+    anchors.splice(insert, 0, local);
+    curveEdit.adding = false;
+    curveEdit.selectedIndex = insert;
+    curveEdit.changed = true;
+    refreshCurveEdit();
+  }
+
+  function removeCurveEditPoint() {
+    if (!curveEdit || removeCurvePointButton.disabled) return;
+    const { anchors, selectedIndex } = curveEdit;
+    anchors.splice(selectedIndex, 1);
+    curveEdit.selectedIndex = Math.min(selectedIndex, anchors.length - 1);
+    curveEdit.changed = true;
+    refreshCurveEdit();
+  }
+
+  function startCurvePointDrag(event) {
+    if (curveEdit.drag) return;
+    const activeCamera = setPointerRay(event);
+    const bounds = stage.getBoundingClientRect();
+    if (event.shiftKey || curveEdit.adding) {
+      const local = curveEditPoint(event);
+      if (local) addCurveEditPoint(local);
+      else $('hint').textContent = 'Orbit to face the curve’s plane before editing points.';
+      return;
+    }
+    let nearest = 14 ** 2;
+    let hit = -1;
+    drawCurveHandles(activeCamera).forEach((position, index) => {
+      if (!position) return;
+      const [x, y] = position;
+      const distance = (bounds.left + x * bounds.width - event.clientX) ** 2 +
+        (bounds.top + y * bounds.height - event.clientY) ** 2;
+      if (distance < nearest) { nearest = distance; hit = index; }
+    });
+    curveEdit.selectedIndex = hit;
+    syncCurveEditControls();
+    dirty = true;
+    if (hit < 0) return;
+    const local = curveEditPoint(event);
+    if (!local) {
+      $('hint').textContent = 'Orbit to face the curve’s plane before dragging points.';
+      return;
+    }
+    const [x, y] = curveEdit.anchors[hit];
+    curveEdit.drag = { pointerId: event.pointerId, offset: [x - local[0], y - local[1]] };
+    canvas.setPointerCapture(event.pointerId);
+  }
+
+  function moveCurvePoint(event) {
+    const local = curveEditPoint(event);
+    if (!local) return;
+    const { anchors, selectedIndex, drag } = curveEdit;
+    const next = local.map((value, axis) => THREE.MathUtils.clamp(value + drag.offset[axis], -90, 90));
+    const previous = anchors[selectedIndex];
+    if (Math.hypot(next[0] - previous[0], next[1] - previous[1]) < 1e-9) return;
+    anchors[selectedIndex] = next;
+    curveEdit.changed = true;
+    refreshCurveEdit();
+  }
+
+  curveEditButton.addEventListener('click', startCurveEdit);
+  applyCurveEditButton.addEventListener('click', () => finishCurveEdit(true));
+  $('cancel-curve-edit').addEventListener('click', () => finishCurveEdit());
+  addCurvePointButton.addEventListener('click', () => {
+    curveEdit.adding = !curveEdit.adding;
+    syncCurveEditControls();
+    showDrawingHint();
+    canvas.focus({ preventScroll: true });
+  });
+  removeCurvePointButton.addEventListener('click', removeCurveEditPoint);
 
   function startEmitterDrag(event) {
     if (!selectedGuide || emitterDrag) return;
@@ -442,6 +658,12 @@ async function start() {
       return;
     }
     if (previewFullscreen || mode === 'orbit' || (stroke && stroke.primitive !== 'curve') || event.button !== 0) return;
+    if (curveEdit) {
+      event.preventDefault();
+      canvas.focus({ preventScroll: true });
+      startCurvePointDrag(event);
+      return;
+    }
     if (mode === 'move') {
       startEmitterDrag(event);
       return;
@@ -489,6 +711,10 @@ async function start() {
   });
   canvas.addEventListener('pointermove', event => {
     if (pickingFocus) return;
+    if (curveEdit) {
+      if (curveEdit.drag?.pointerId === event.pointerId) moveCurvePoint(event);
+      return;
+    }
     if (emitterDrag?.pointerId === event.pointerId) {
       moveEmitterDrag(event);
       return;
@@ -550,6 +776,12 @@ async function start() {
   }
 
   canvas.addEventListener('pointerup', event => {
+    if (curveEdit?.drag?.pointerId === event.pointerId) {
+      moveCurvePoint(event);
+      curveEdit.drag = null;
+      if (curveEdit.changed) refreshCurveEdit();
+      return;
+    }
     if (emitterDrag?.pointerId === event.pointerId) {
       moveEmitterDrag(event);
       finishEmitterDrag(true);
@@ -576,6 +808,9 @@ async function start() {
       const count = stroke.points.length;
       const center = stroke.points.reduce((sum, [x, y]) => [sum[0] + x / count, sum[1] + y / count], [0, 0]);
       stroke.points = stroke.points.map(([x, y]) => [x - center[0], y - center[1]]);
+      if (stroke.primitive === 'curve') {
+        stroke.anchors = curveAnchors.map(([x, y]) => [x - center[0], y - center[1]]);
+      }
       stroke.position = workPlane.localToWorld(new THREE.Vector3(...center, 0)).toArray();
       emitters.push(stroke);
       selected = stroke;
@@ -587,6 +822,11 @@ async function start() {
     updateGuides();
   }
   canvas.addEventListener('lostpointercapture', event => {
+    if (curveEdit?.drag?.pointerId === event.pointerId) {
+      curveEdit.drag = null;
+      if (curveEdit.changed) refreshCurveEdit();
+      return;
+    }
     if (emitterDrag?.pointerId === event.pointerId) finishEmitterDrag();
     if (!stroke || stroke.primitive === 'curve') return;
     resetStroke();
@@ -773,6 +1013,7 @@ async function start() {
     if (!selected) menu.add(new Option('Draw an emitter', ''));
     menu.disabled = !selected;
     $('emitter-controls').hidden = !selected;
+    curveEditButton.hidden = selected?.primitive !== 'curve';
     soloButton.setAttribute('aria-pressed', String(soloEmitterId === selected?.id));
     muteButton.setAttribute('aria-pressed', String(!!selected?.muted));
     $('duplicate-emitter').disabled = emitters.length >= EMITTER_LIMIT;
@@ -904,6 +1145,7 @@ async function start() {
       ['X', 'Y', 'Z'].forEach((axis, index) => {
         const value = Number(selected[key][index].toFixed(3));
         numberField(transform, `${label} ${axis}`, min, max, step, value, changed => {
+          if (curveEdit) finishCurveEdit();
           selected[key][index] = changed;
           updateGuides();
           invalidateSimulation();
@@ -913,6 +1155,7 @@ async function start() {
   }
 
   $('emitters').addEventListener('change', event => {
+    if (curveEdit) finishCurveEdit();
     selected = emitters.find(emitter => emitter.id === Number(event.target.value));
     updateInspector();
     updateGuides();
@@ -934,6 +1177,7 @@ async function start() {
   });
   $('duplicate-emitter').addEventListener('click', () => {
     if (!selected || emitters.length >= EMITTER_LIMIT) return;
+    if (curveEdit) finishCurveEdit();
     selected = { ...structuredClone(selected), id: nextId++ };
     emitters.push(selected);
     updateInspector();
@@ -942,6 +1186,7 @@ async function start() {
   });
   $('delete-emitter').addEventListener('click', () => {
     if (!selected) return;
+    if (curveEdit) finishCurveEdit();
     if (soloEmitterId === selected.id) soloEmitterId = null;
     if (forces.attractionSourceId === selected.id) forces.attractionSourceId = null;
     emitters.splice(emitters.indexOf(selected), 1);
@@ -1137,6 +1382,7 @@ async function start() {
   focusPicker.addEventListener('click', () => setPickingFocus(!pickingFocus));
 
   function setPickingFocus(active) {
+    if (active && curveEdit) finishCurveEdit();
     pickingFocus = active;
     focusClick = null;
     stage.dataset.focusPick = String(active);
@@ -1244,6 +1490,19 @@ async function start() {
   document.addEventListener('keyup', refreshRectangleConstraint);
   document.addEventListener('keydown', event => {
     refreshRectangleConstraint(event);
+    if (curveEdit && !document.querySelector('dialog[open]')) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        finishCurveEdit();
+        return;
+      }
+      if (event.target === canvas && ['Enter', 'Backspace', 'Delete'].includes(event.key)) {
+        event.preventDefault();
+        if (event.key === 'Enter') finishCurveEdit(true);
+        else removeCurveEditPoint();
+        return;
+      }
+    }
     if (event.key === 'Escape' && pickingFocus && !document.querySelector('dialog[open]')) {
       event.preventDefault();
       setPickingFocus(false);
@@ -1415,6 +1674,7 @@ async function start() {
       fastTrails: adaptive, showReference: !previewFullscreen, overlay: showGuides ? guides : null, target: orbit.target,
       updateOverlay: () => updateGuideProgress(simulationFrame), sharpPreview: pickingFocus,
     });
+    if (curveEdit) drawCurveHandles(previewCamera);
     if (focusClick) applyPickedFocus(previewCamera);
     lastPreviewSamples = previewSamples;
     if (width !== lastWidth) {
@@ -1539,6 +1799,7 @@ async function start() {
   }
 
   function captureProject() {
+    const savedMode = curveEdit?.previousMode ?? mode;
     return {
       emitters, selectedEmitterId: selected?.id ?? null, soloEmitterId, nextEmitterId: nextId,
       forces, effects, noiseSources,
@@ -1547,7 +1808,7 @@ async function start() {
         position: camera.position.toArray(), target: orbit.target.toArray(), focalLength, winter: showHdri, black,
       },
       editor: {
-        mode: mode === 'shockwave' ? 'orbit' : mode, plane: drawingPlane.value, planeOffset: Number(planeOffset.value),
+        mode: savedMode === 'shockwave' ? 'orbit' : savedMode, plane: drawingPlane.value, planeOffset: Number(planeOffset.value),
         drawingShape: drawingShape.value,
         previewQuality: previewQuality.value, frameRate: activeRate,
       },

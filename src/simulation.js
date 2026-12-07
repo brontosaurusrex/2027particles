@@ -13,6 +13,7 @@ export const MAX_DURATION_FRAMES = FPS * 60 * 10;
 export const STEP = 1 / FPS;
 export const CAPACITY = 2400;
 export const EMITTER_LIMIT = 32;
+export const MAX_CURVE_ANCHORS = 24;
 export const TRAIL_HISTORY = Math.ceil(2 * MAX_TRAIL_MS / (1000 * STEP)) + 1;
 export const TRAIL_DEFAULTS = { trail: 110, trailWidth: 100, trailLengthVariation: 0, trailWidthVariation: 0 };
 export const SHOCKWAVE_DEFAULTS = { enabled: false, center: [0, 0, 0], time: 1, speed: 8, kick: 5 };
@@ -122,6 +123,22 @@ export function curvePoints(anchors, closed) {
   const points = curve.getPoints(segments * Math.min(24, Math.floor(511 / segments)));
   if (closed) points.pop();
   return points.map(({ x, y }) => [x, y]);
+}
+
+export function curveAnchorsFromPoints(points, closed) {
+  if (points.length <= 2) return points.map(point => [...point]);
+  for (let count = 3; count <= MAX_CURVE_ANCHORS; count++) {
+    const segments = closed ? count : count - 1;
+    const stride = Math.min(24, Math.floor(511 / segments));
+    if (points.length !== segments * stride + Number(!closed)) continue;
+    const anchors = Array.from({ length: count }, (_, index) => [...points[index * stride]]);
+    // Two anchor counts can produce the same number of samples. Check the actual spline.
+    const samples = curvePoints(anchors, closed);
+    if (samples.every(([x, y], index) => Math.hypot(x - points[index][0], y - points[index][1]) < 1e-8)) return anchors;
+  }
+  const count = Math.min(points.length, MAX_CURVE_ANCHORS);
+  const span = closed ? points.length / count : (points.length - 1) / (count - 1);
+  return Array.from({ length: count }, (_, index) => [...points[Math.round(index * span)]]);
 }
 
 // Chaikin corner cutting rounds each corner and keeps open stroke endpoints fixed.

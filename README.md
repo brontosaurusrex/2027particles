@@ -19,6 +19,8 @@ To reposition an emitter, select it, click Move, and drag in the viewport. Its g
 
 Choose Curve in Line, Outline, or Area mode. Click to place points on the drawing plane. Use Finish curve or Enter to commit it. Backspace removes the last point while drawing, and Escape cancels the curve.
 
+Select a curve emitter and click **Edit curve** to move its control points in the viewport. Use **Add point** or Shift-click to insert a point, and **Remove point** or Delete to remove the selected point. Click **Apply curve** to update the emitter or press Escape to cancel. A curve can have up to 24 control points.
+
 Save project downloads a JSON file with the emitters, camera, forces, trail and blur settings, drawing plane, timeline and export preferences. Load project restores that file in the editor. Project slots hold the same full scene in 20 named slots in your browser. Export all slots downloads one JSON backup of every saved slot. Import all slots preserves the slot numbers and names, and asks before replacing any of those slots. Use Rename to change a slot's name while keeping its saved scene.
 
 The editor automatically resumes the working scene and the inspector's open sections when you reopen it in the same browser profile. Copy share link opens the complete project in any browser that can reach the editor. Link creation is limited to 8,000 characters. Use the JSON file for larger projects.

@@ -51,13 +51,13 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(460px, 39vw, 5
 .tools, .transport, .emitter-visibility { display: flex; gap: 4px; }
 .tools { flex-wrap: wrap; }
 :is(.tools, .emitter-visibility) button[aria-pressed=true] { color: var(--gold); background: #322b23; border-color: #735a35; }
-.emitter-visibility { margin: 4px 0 8px; }
+.emitter-visibility { flex-wrap: wrap; margin: 4px 0 8px; }
 .plane { display: flex; align-items: center; gap: 6px; font-size: .93rem; color: var(--muted); }
 .plane input { width: 68px; }
 #reset-view { margin-left: auto; }
 .viewport { position: relative; overflow: hidden; display: grid; place-items: center; container-type: size; background: #0b0d13; }
 .viewport:fullscreen { width: 100%; height: 100%; background: #000; outline: none; }
-.viewport:fullscreen :is(.frame-guide, .viewport-label, .hint, #finish-curve) { display: none; }
+.viewport:fullscreen :is(.frame-guide, .viewport-label, .hint, #finish-curve, #curve-edit-actions, #curve-handles) { display: none; }
 body:has(.viewport:fullscreen) :is(.toolbar, .timeline, .inspector) { visibility: hidden; }
 .stage {
   position: relative;
@@ -86,6 +86,12 @@ body:has(.viewport:fullscreen) :is(.toolbar, .timeline, .inspector) { visibility
 }
 .viewport-label { top: 9px; right: 10px; }
 #finish-curve { position: absolute; top: 9px; left: 10px; z-index: 2; }
+#curve-edit-actions { position: absolute; top: 9px; left: 10px; right: 10px; z-index: 3; display: flex; flex-wrap: wrap; gap: 5px; pointer-events: none; }
+#curve-edit-actions button { pointer-events: auto; }
+#add-curve-point[aria-pressed=true] { border-color: var(--gold); color: var(--gold); }
+#curve-handles { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+#curve-handles span { position: absolute; width: 10px; height: 10px; transform: translate(-50%, -50%); border: 2px solid #1d1710; border-radius: 50%; background: #ffe0a2; box-shadow: 0 0 0 1px #ffe0a2; }
+#curve-handles span[data-selected=true] { background: #fff; box-shadow: 0 0 0 2px var(--gold); }
 .hint { bottom: 9px; left: 10px; margin: 0; max-width: calc(100% - 20px); }
 .timeline { border-top: 1px solid var(--line); }
 #play { min-width: 64px; }
